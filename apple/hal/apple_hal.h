@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Where the UIKit side (main thread: the view, touches, keys, battery) and
+// the board:: implementation (the app's UI thread) meet. Everything here is
+// thread-safe. The panel is the view's safe area in device pixels over the
+// zoom, as in the CardputerZero simulator's desktop window (ui/window_fit.h).
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+namespace applehal {
+
+// ---- main thread -> HAL ----
+
+// The area the panel may fill, in device pixels, and the screen's scale
+// (device pixels per point). Called on every layout.
+void setDrawable(int widthPx, int heightPx, float screenScale);
+// A finger (or the mouse's left button) at a point in device pixels,
+// relative to the drawable's top left corner.
+void touchDown(int xPx, int yPx);
+void touchMove(int xPx, int yPx);
+void touchUp();
+// A hardware key, as a Linux evdev code (apple_keys.h). down: pressed.
+void key(uint16_t evdevCode, bool down);
+// Up (negative) or Down (positive) key presses from a wheel or trackpad.
+void scroll(int steps);
+// The secondary (right) mouse button: the screen's Options.
+void secondaryClick();
+// A hardware keyboard is connected (always true on the Mac).
+void setHardwareKeyboard(bool present);
+// The pointer is a mouse (the Mac): no edge swipes.
+void setPointerIsMouse(bool mouse);
+// Battery, from UIDevice: percent (-1 unknown) and on external power.
+void setBattery(int percent, bool charging);
+// Called on the main thread when the app asks for a buzz; null: no motor.
+void setHapticHandler(void (*buzz)(int ms));
+
+// ---- HAL -> main thread ----
+
+struct Frame {
+  int w = 0, h = 0;            // the panel, in its own pixels
+  int zoom = 1;                // device pixels per panel pixel
+  int offX = 0, offY = 0;      // the panel's top left in the drawable, device pixels
+  uint8_t level = 255;         // brightness: 0 black .. 255 full
+  std::vector<uint32_t> bgrx;  // w * h pixels, 0x00RRGGBB
+};
+// Copies the newest frame into out when it, the brightness or the placement
+// changed since the last call. False: nothing new.
+bool takeFrame(Frame& out);
+
+// Starts the app (src/main.cpp's steps) once the first drawable size is
+// known. Main thread, once.
+void boot();
+
+}  // namespace applehal

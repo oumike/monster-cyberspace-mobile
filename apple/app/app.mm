@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The UIKit app around the shared UI: one window whose view controller shows
+// the panel the UI task draws (apple_hal.h) and hands it touches, keys,
+// scrolling, the keyboard's presence and the battery. The same code runs on
+// iPhone, iPad and the Mac (Catalyst).
+#import <GameController/GameController.h>
+#if TARGET_OS_MACCATALYST
+#import <IOKit/ps/IOPSKeys.h>
+#import <IOKit/ps/IOPowerSources.h>
+#endif
+#import <QuartzCore/QuartzCore.h>
+#import <UIKit/UIKit.h>
+
+#include <cstdlib>
+#include <string>
+
+#include "apple_hal.h"
+#include "apple_keys.h"
+
+namespace {
+
+applehal::AppleKeys appleKeys;  // main thread
+
+// Settings in Application Support, backups in Documents (the Files app
+// shows it): linux/compat reads both from the environment.
+void setDataDirs() {
+  NSFileManager* fm = NSFileManager.defaultManager;
+  NSURL* support = [[fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask] firstObject];
+  NSURL* docs = [[fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
+  NSURL* config = [support URLByAppendingPathComponent:@"monster-cyberspace" isDirectory:YES];
+  [fm createDirectoryAtURL:config withIntermediateDirectories:YES attributes:nil error:nil];
+  [fm createDirectoryAtURL:docs withIntermediateDirectories:YES attributes:nil error:nil];
+  setenv("MONSTER_CONFIG_DIR", config.path.fileSystemRepresentation, 1);
+  setenv("MONSTER_DATA_DIR", docs.path.fileSystemRepresentation, 1);
+}
+
+void buzz(int ms) {
+  static UIImpactFeedbackGenerator* light = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+  static UIImpactFeedbackGenerator* heavy = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleHeavy];
+  [(ms >= 60 ? heavy : light) impactOccurred];
+}
+
+bool isMac() {
+#if TARGET_OS_MACCATALYST
+  return true;
+#else
+  return NSProcessInfo.processInfo.isiOSAppOnMac;
+#endif
+}
+
+}  // namespace
+
+// ---- the panel ----
+
+@interface MonsterViewController : UIViewController
+@end
+
+@implementation MonsterViewController {
+  CALayer* _panel;
+  CADisplayLink* _link;
+  applehal::Frame _frame;
+  CGRect _area;  // the safe area the panel fills, in points
+  CGFloat _scale;
+  BOOL _booted;
+  UITouch* _touch;  // the one finger the panel follows
+  CGFloat _scrollRest;  // scroll points not yet a whole line
+}
+
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  self.view.backgroundColor = UIColor.blackColor;
+  self.view.multipleTouchEnabled = NO;
+  _panel = [CALayer layer];
+  _panel.magnificationFilter = kCAFilterNearest;
+  _panel.minificationFilter = kCAFilterNearest;
+  _panel.contentsGravity = kCAGravityResize;
+  _panel.backgroundColor = UIColor.blackColor.CGColor;
+  _panel.actions = @{@"contents" : [NSNull null], @"frame" : [NSNull null], @"bounds" : [NSNull null],
+                     @"position" : [NSNull null], @"opacity" : [NSNull null]};
+  [self.view.layer addSublayer:_panel];
+
+  // Wheels and trackpads scroll as Up/Down presses; fingers stay touches.
+  UIPanGestureRecognizer* scroll = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onScroll:)];
+  scroll.allowedScrollTypesMask = UIScrollTypeMaskAll;
+  scroll.allowedTouchTypes = @[];
+  [self.view addGestureRecognizer:scroll];
+
+  applehal::setPointerIsMouse(isMac());
+  [self keyboardChanged];
+  for (NSNotificationName n in @[ GCKeyboardDidConnectNotification, GCKeyboardDidDisconnectNotification ]) {
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardChanged) name:n object:nil];
+  }
+  UIDevice* dev = UIDevice.currentDevice;
+  dev.batteryMonitoringEnabled = YES;
+  for (NSNotificationName n in @[ UIDeviceBatteryLevelDidChangeNotification, UIDeviceBatteryStateDidChangeNotification ]) {
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(batteryChanged) name:n object:nil];
+  }
+  [self batteryChanged];
+#if TARGET_OS_MACCATALYST
+  [NSTimer scheduledTimerWithTimeInterval:30 target:self selector:@selector(batteryChanged) userInfo:nil repeats:YES];
+#endif
+  if (dev.userInterfaceIdiom == UIUserInterfaceIdiomPhone && !isMac()) applehal::setHapticHandler(buzz);
+
+  _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick)];
+  _link.preferredFrameRateRange = CAFrameRateRangeMake(30, 60, 30);
+  [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+
+- (BOOL)prefersStatusBarHidden {
+  return YES;
+}
+
+- (BOOL)prefersHomeIndicatorAutoHidden {
+  return YES;
+}
+
+- (BOOL)canBecomeFirstResponder {
+  return YES;
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+  [super viewDidAppear:animated];
+  [self becomeFirstResponder];
+}
+
+- (void)viewDidLayoutSubviews {
+  [super viewDidLayoutSubviews];
+  _area = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
+  _scale = self.view.window.screen.scale ?: self.traitCollection.displayScale ?: 1;
+  applehal::setDrawable(int(_area.size.width * _scale), int(_area.size.height * _scale), float(_scale));
+  if (!_booted && _area.size.width > 0 && _area.size.height > 0) {
+    _booted = YES;
+    applehal::boot();
+  }
+}
+
+- (void)tick {
+  if (!applehal::takeFrame(_frame) || _frame.w <= 0 || _frame.h <= 0) return;
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  CFDataRef data = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(_frame.bgrx.data()),
+                                CFIndex(_frame.bgrx.size() * sizeof(uint32_t)));
+  CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
+  CGImageRef image = CGImageCreate(size_t(_frame.w), size_t(_frame.h), 8, 32, size_t(_frame.w) * 4, rgb,
+                                   kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst, provider, nullptr,
+                                   false, kCGRenderingIntentDefault);
+  _panel.contents = (__bridge id)image;
+  _panel.frame = CGRectMake(_area.origin.x + _frame.offX / _scale, _area.origin.y + _frame.offY / _scale,
+                            _frame.w * _frame.zoom / _scale, _frame.h * _frame.zoom / _scale);
+  _panel.opacity = float(_frame.level) / 255.0f;
+  CGImageRelease(image);
+  CGDataProviderRelease(provider);
+  CFRelease(data);
+  CGColorSpaceRelease(rgb);
+}
+
+// ---- touch ----
+
+- (void)pointOf:(UITouch*)t x:(int*)x y:(int*)y {
+  const CGPoint p = [t locationInView:self.view];
+  *x = int((p.x - _area.origin.x) * _scale);
+  *y = int((p.y - _area.origin.y) * _scale);
+}
+
+- (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+  if (event.buttonMask & UIEventButtonMaskSecondary) {
+    applehal::secondaryClick();
+    return;
+  }
+  if (_touch) return;
+  _touch = touches.anyObject;
+  int x, y;
+  [self pointOf:_touch x:&x y:&y];
+  applehal::touchDown(x, y);
+}
+
+- (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+  if (!_touch || ![touches containsObject:_touch]) return;
+  int x, y;
+  [self pointOf:_touch x:&x y:&y];
+  applehal::touchMove(x, y);
+}
+
+- (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+  if (!_touch || ![touches containsObject:_touch]) return;
+  int x, y;
+  [self pointOf:_touch x:&x y:&y];
+  applehal::touchMove(x, y);
+  applehal::touchUp();
+  _touch = nil;
+}
+
+- (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+  [self touchesEnded:touches withEvent:event];
+}
+
+- (void)onScroll:(UIPanGestureRecognizer*)g {
+  // About one line of the Compact font per step, three to a wheel notch.
+  constexpr CGFloat kPointsPerStep = 12;
+  if (g.state == UIGestureRecognizerStateBegan) _scrollRest = 0;
+  _scrollRest += [g translationInView:self.view].y;
+  [g setTranslation:CGPointZero inView:self.view];
+  const int steps = int(_scrollRest / kPointsPerStep);
+  if (steps) {
+    _scrollRest -= steps * kPointsPerStep;
+    applehal::scroll(-steps);  // content dragged up: move down
+  }
+}
+
+// ---- keys ----
+
+- (void)sendPresses:(NSSet<UIPress*>*)presses down:(BOOL)down event:(UIPressesEvent*)event {
+  NSMutableSet<UIPress*>* unused = [NSMutableSet set];
+  for (UIPress* p in presses) {
+    UIKey* k = p.key;
+    // Command shortcuts (Quit, Hide, ...) stay the system's.
+    if (!k || (k.modifierFlags & UIKeyModifierCommand)) {
+      [unused addObject:p];
+      continue;
+    }
+    const uint16_t usage = uint16_t(k.keyCode);
+    const uint16_t code = down ? appleKeys.press(usage, (k.modifierFlags & UIKeyModifierShift) != 0)
+                               : appleKeys.release(usage);
+    if (code) {
+      applehal::key(code, down);
+    } else if (down) {
+      [unused addObject:p];
+    }
+  }
+  if (unused.count) {
+    if (down) {
+      [super pressesBegan:unused withEvent:event];
+    } else {
+      [super pressesEnded:unused withEvent:event];
+    }
+  }
+}
+
+- (void)pressesBegan:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event {
+  [self sendPresses:presses down:YES event:event];
+}
+
+- (void)pressesEnded:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event {
+  [self sendPresses:presses down:NO event:event];
+}
+
+- (void)pressesCancelled:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event {
+  [self sendPresses:presses down:NO event:event];
+}
+
+- (void)releaseAllKeys {
+  appleKeys.releaseAll([](uint16_t code) { applehal::key(code, false); });
+}
+
+- (void)keyboardChanged {
+  applehal::setHardwareKeyboard(isMac() || GCKeyboard.coalescedKeyboard != nil);
+}
+
+- (void)batteryChanged {
+#if TARGET_OS_MACCATALYST
+  // UIDevice's level is wrong on the Mac (0.01 when full): ask IOKit.
+  int pct = -1;
+  bool onPower = true;
+  CFTypeRef info = IOPSCopyPowerSourcesInfo();
+  CFArrayRef list = info ? IOPSCopyPowerSourcesList(info) : nullptr;
+  for (CFIndex i = 0; list && i < CFArrayGetCount(list); ++i) {
+    NSDictionary* d = (__bridge NSDictionary*)IOPSGetPowerSourceDescription(info, CFArrayGetValueAtIndex(list, i));
+    if (![d[@kIOPSTypeKey] isEqual:@kIOPSInternalBatteryType]) continue;
+    const int cur = [d[@kIOPSCurrentCapacityKey] intValue];
+    const int max = [d[@kIOPSMaxCapacityKey] intValue];
+    if (max > 0) pct = (cur * 100 + max / 2) / max;
+    onPower = [d[@kIOPSPowerSourceStateKey] isEqual:@kIOPSACPowerValue];
+    break;
+  }
+  if (list) CFRelease(list);
+  if (info) CFRelease(info);
+  applehal::setBattery(pct, onPower);
+#else
+  UIDevice* dev = UIDevice.currentDevice;
+  const float level = dev.batteryLevel;
+  const UIDeviceBatteryState s = dev.batteryState;
+  applehal::setBattery(level < 0 ? -1 : int(level * 100 + 0.5f),
+                       s == UIDeviceBatteryStateCharging || s == UIDeviceBatteryStateFull);
+#endif
+}
+
+@end
+
+// ---- app and scene ----
+
+@interface MonsterSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property(nonatomic, strong) UIWindow* window;
+@end
+
+@implementation MonsterSceneDelegate
+
+- (void)scene:(UIScene*)scene
+    willConnectToSession:(UISceneSession*)session
+                 options:(UISceneConnectionOptions*)connectionOptions {
+  auto* ws = (UIWindowScene*)scene;
+#if TARGET_OS_MACCATALYST
+  ws.sizeRestrictions.minimumSize = CGSizeMake(480, 320);
+  ws.titlebar.titleVisibility = UITitlebarTitleVisibilityHidden;
+#endif
+  self.window = [[UIWindow alloc] initWithWindowScene:ws];
+  self.window.rootViewController = [MonsterViewController new];
+  [self.window makeKeyAndVisible];
+}
+
+- (void)sceneWillResignActive:(UIScene*)scene {
+  auto* vc = (MonsterViewController*)self.window.rootViewController;
+  [vc releaseAllKeys];
+}
+
+@end
+
+@interface MonsterAppDelegate : UIResponder <UIApplicationDelegate>
+@end
+
+@implementation MonsterAppDelegate
+
+- (BOOL)application:(UIApplication*)application didFinishLaunchingWithOptions:(NSDictionary*)launchOptions {
+  setDataDirs();
+  return YES;
+}
+
+- (UISceneConfiguration*)application:(UIApplication*)application
+    configurationForConnectingSceneSession:(UISceneSession*)session
+                                   options:(UISceneConnectionOptions*)options {
+  UISceneConfiguration* c = [[UISceneConfiguration alloc] initWithName:@"Main" sessionRole:session.role];
+  c.delegateClass = MonsterSceneDelegate.class;
+  return c;
+}
+
+@end
+
+int main(int argc, char* argv[]) {
+  @autoreleasepool {
+    return UIApplicationMain(argc, argv, nil, NSStringFromClass(MonsterAppDelegate.class));
+  }
+}

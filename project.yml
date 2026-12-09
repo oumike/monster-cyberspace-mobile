@@ -1,0 +1,206 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# XcodeGen spec: scripts/generate.sh turns it into MonsterCyberspace.xcodeproj.
+# One app for iPhone, iPad and the Mac (Mac Catalyst). The shared code is
+# monster-cyberspace's, compiled unchanged as its Linux build does
+# (monster-cyberspace/linux/CMakeLists.txt), with apple/ in place of the SDL
+# window and libcurl.
+name: MonsterCyberspace
+options:
+  bundleIdPrefix: com.oumike
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+configs:
+  Debug: debug
+  Release: release
+  Demo: release
+
+settings:
+  base:
+    MARKETING_VERSION: ${MC_VERSION}
+    CURRENT_PROJECT_VERSION: "1"
+    CLANG_CXX_LANGUAGE_STANDARD: gnu++17
+    GCC_C_LANGUAGE_STANDARD: gnu11
+    USE_HEADERMAP: NO
+    ALWAYS_SEARCH_USER_PATHS: NO
+    GCC_PREFIX_HEADER: apple/generated/mc_prefix.h
+    GCC_PREPROCESSOR_DEFINITIONS:
+      - RC_LINUX=1
+      - BOARD_HAS_PSRAM=1
+      - LV_CONF_INCLUDE_SIMPLE
+      - RC_FEAT_OTA=0
+      - RC_FEAT_WIFI_MGMT=0
+      - RC_WEB_OPT_IN=1
+      - BOARD_APPLE=1
+      - $(inherited)
+    HEADER_SEARCH_PATHS:
+      - $(SRCROOT)/monster-cyberspace/linux/replace
+      - $(SRCROOT)/monster-cyberspace/src
+      - $(SRCROOT)/monster-cyberspace/src/ui/fonts
+      - $(SRCROOT)/monster-cyberspace/lib/core/src
+      - $(SRCROOT)/monster-cyberspace/lib/lvui/src
+      - $(SRCROOT)/third_party/ArduinoJson/src
+      - $(SRCROOT)/third_party/QRCode/src
+      - $(SRCROOT)/monster-cyberspace/linux/compat
+      - $(SRCROOT)/monster-cyberspace/lib/lvui/conf
+      - $(SRCROOT)/third_party/lvgl
+      - $(SRCROOT)/apple/hal
+    # The upstream code is warning-clean for gcc and clang on Linux; Xcode's
+    # extra defaults (comma, shorten-64-to-32, ...) only add noise here.
+    GCC_WARN_64_TO_32_BIT_CONVERSION: NO
+    CLANG_WARN_COMMA: NO
+    CLANG_WARN_DOCUMENTATION_COMMENTS: NO
+    CLANG_WARN_STRICT_PROTOTYPES: NO
+    GCC_WARN_UNUSED_FUNCTION: NO
+    GCC_WARN_UNUSED_VARIABLE: NO
+    CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER: NO
+  configs:
+    Demo:
+      # The demo build: scripted fake API, no network (never release it).
+      GCC_PREPROCESSOR_DEFINITIONS:
+        - RC_LINUX=1
+        - BOARD_HAS_PSRAM=1
+        - LV_CONF_INCLUDE_SIMPLE
+        - RC_FEAT_OTA=0
+        - RC_FEAT_WIFI_MGMT=0
+        - RC_WEB_OPT_IN=1
+        - BOARD_APPLE=1
+        - RC_FAKE_API=1
+        - $(inherited)
+
+targets:
+  lvgl:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: third_party/lvgl/src
+        includes: ["**/*.c"]
+        group: Dependencies
+    settings:
+      base:
+        SUPPORTS_MACCATALYST: YES
+        GCC_PREFIX_HEADER: ""
+        GCC_WARN_INHIBIT_ALL_WARNINGS: YES
+
+  MonsterCyberspace:
+    type: application
+    platform: iOS
+    dependencies:
+      - target: lvgl
+      - sdk: AVFoundation.framework
+      - sdk: GameController.framework
+      - sdk: QuartzCore.framework
+      - sdk: UIKit.framework
+      - sdk: IOKit.framework
+        platformFilter: maccatalyst
+    sources:
+      - path: apple
+        excludes:
+          - "generated/**"
+          - "Resources/Info.plist"
+          - "Resources/*.entitlements"
+      # src/ as linux/CMakeLists.txt's APP_SOURCES: everything but the grid
+      # UI, the HALs, the ESP-only files that linux/replace and apple/net
+      # stand in for, main.cpp (apple/app), OTA and the Launcher check.
+      - path: monster-cyberspace/src
+        group: monster-cyberspace
+        includes: ["**/*.cpp"]
+        excludes:
+          - "grid_ui/**"
+          - "hal/**"
+          - "main.cpp"
+          - "app/ota_service.cpp"
+          - "sys/launcher.cpp"
+          - "net/https_client.cpp"
+          - "net/sse_client.cpp"
+          - "net/tls_alloc.cpp"
+          - "net/wifi_mgr.cpp"
+          - "app/time_service.cpp"
+          - "app/restart.cpp"
+          - "store/nvs_migrate.cpp"
+          - "store/mascot_store.cpp"
+          - "sys/mem.cpp"
+      # Compiled into the app, not a library, so board_apple's strong
+      # definitions win over these weak ones.
+      - path: monster-cyberspace/src/hal/board_defaults.cpp
+        group: monster-cyberspace/hal
+      - path: monster-cyberspace/lib/core/src
+        group: monster-cyberspace/core
+        includes: ["**/*.cpp"]
+      - path: monster-cyberspace/lib/lvui/src
+        group: monster-cyberspace/lvui
+        includes: ["**/*.cpp"]
+      - path: monster-cyberspace/linux/compat
+        group: monster-cyberspace/compat
+        includes: ["*.cpp"]
+      - path: monster-cyberspace/linux/replace
+        group: monster-cyberspace/replace
+        includes:
+          - "net/tls_alloc.cpp"
+          - "net/wifi_mgr.cpp"
+          - "app/time_service.cpp"
+          - "app/restart.cpp"
+          - "store/nvs_migrate.cpp"
+          - "store/mascot_store.cpp"
+          - "sys/mem.cpp"
+      - path: third_party/QRCode/src/qrcode.c
+        group: Dependencies
+    info:
+      path: apple/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Monster
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.social-networking
+        ITSAppUsesNonExemptEncryption: false
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSLocalNetworkUsageDescription: Web config serves its settings page to your browser on port 8765.
+        UILaunchScreen:
+          UIColorName: ""
+        UIRequiresFullScreen: false
+        UIStatusBarHidden: true
+        UIApplicationSupportsIndirectInputEvents: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.oumike.monster-cyberspace-mobile
+        PRODUCT_NAME: Monster
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: YES
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CLANG_ENABLE_OBJC_ARC: YES
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": apple/Resources/Catalyst.entitlements
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+schemes:
+  MonsterCyberspace:
+    build:
+      targets:
+        MonsterCyberspace: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  MonsterCyberspace-Demo:
+    build:
+      targets:
+        MonsterCyberspace: all
+    run:
+      config: Demo
+    archive:
+      config: Demo

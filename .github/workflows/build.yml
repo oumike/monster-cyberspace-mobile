@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds the app for iPhone/iPad (device and Simulator) and the Mac (Mac
+# Catalyst), unsigned, and keeps each .app as an artifact. A breakage check:
+# it publishes nothing.
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'README.md'
+      - '.gitignore'
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iOS (device, unsigned)
+            slug: ios
+            destination: generic/platform=iOS
+            products: Release-iphoneos
+          - name: iOS Simulator
+            slug: ios-simulator
+            destination: generic/platform=iOS Simulator
+            products: Release-iphonesimulator
+          - name: Mac (Mac Catalyst, unsigned)
+            slug: mac-catalyst
+            destination: generic/platform=macOS,variant=Mac Catalyst
+            products: Release-maccatalyst
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the project
+        run: scripts/generate.sh
+
+      - name: Build
+        run: |
+          mkdir -p build
+          xcodebuild -project MonsterCyberspace.xcodeproj \
+            -scheme MonsterCyberspace \
+            -configuration Release \
+            -destination '${{ matrix.destination }}' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee build/xcodebuild.log | grep -E "error:|warning: .*apple/|BUILD (SUCCEEDED|FAILED)" || true
+          test -d "build/Build/Products/${{ matrix.products }}/Monster.app"
+
+      - name: Package
+        run: |
+          ditto -c -k --keepParent "build/Build/Products/${{ matrix.products }}/Monster.app" \
+            "Monster-${{ matrix.slug }}.zip"
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: Monster-${{ matrix.slug }}
+          path: Monster-${{ matrix.slug }}.zip
+          if-no-files-found: error

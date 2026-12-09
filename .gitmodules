@@ -1,0 +1,12 @@
+[submodule "monster-cyberspace"]
+	path = monster-cyberspace
+	url = https://github.com/oumike/monster-cyberspace.git
+[submodule "third_party/lvgl"]
+	path = third_party/lvgl
+	url = https://github.com/lvgl/lvgl.git
+[submodule "third_party/ArduinoJson"]
+	path = third_party/ArduinoJson
+	url = https://github.com/bblanchon/ArduinoJson.git
+[submodule "third_party/QRCode"]
+	path = third_party/QRCode
+	url = https://github.com/ricmoo/QRCode.git
