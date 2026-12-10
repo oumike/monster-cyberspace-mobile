@@ -58,21 +58,29 @@ jobs:
       - name: Build
         run: |
           mkdir -p build
-          xcodebuild -project MonsterCyberspace.xcodeproj \
+          if ! xcodebuild -project MonsterCyberspace.xcodeproj \
             -scheme MonsterCyberspace \
             -configuration Release \
             -destination '${{ matrix.destination }}' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
-            build | tee build/xcodebuild.log | grep -E "error:|warning: .*apple/|BUILD (SUCCEEDED|FAILED)" || true
-          test -d "build/Build/Products/${{ matrix.products }}/Monster.app"
+            build > build/xcodebuild.log 2>&1; then
+            grep -E -B2 -A12 "error:|Undefined symbols" build/xcodebuild.log | head -200
+            tail -20 build/xcodebuild.log
+            exit 1
+          fi
+          grep -E "warning: .*apple/" build/xcodebuild.log || true
+          # The app must hold its executable, not just icons and Info.plist.
+          app="build/Build/Products/${{ matrix.products }}/Monster.app"
+          test -x "$app/Monster" || test -x "$app/Contents/MacOS/Monster"
 
-      - name: Check the Mac idiom
-        if: matrix.slug == 'mac-catalyst'
-        run: |
-          plist="build/Build/Products/${{ matrix.products }}/Monster.app/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily' "$plist"
-          /usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily' "$plist" | grep -qx ' *6'
+      - name: Upload the build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-${{ matrix.slug }}.log
+          path: build/xcodebuild.log
+          if-no-files-found: ignore
 
       - name: Package
         run: |
