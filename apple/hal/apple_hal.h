@@ -6,7 +6,10 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
+
+#include "input/key_event.h"
 
 namespace applehal {
 
@@ -34,6 +37,11 @@ void setPointerIsMouse(bool mouse);
 void setBattery(int percent, bool charging);
 // Called on the main thread when the app asks for a buzz; null: no motor.
 void setHapticHandler(void (*buzz)(int ms));
+// Typing through the system's keyboard, dictation or a password manager
+// (board::systemKeyboard): text for the focused field, Backspaces, Enter.
+void typeText(const std::u32string& text);
+void typeBackspace(int count);
+void typeEnter();
 
 // ---- HAL -> main thread ----
 
@@ -47,6 +55,16 @@ struct Frame {
 // Copies the newest frame into out when it, the brightness or the placement
 // changed since the last call. False: nothing new.
 bool takeFrame(Frame& out);
+
+// What the UI wants typed (board::textField, board::showSystemKeyboard):
+// the focused field's kind, and its latest request to show or hide the
+// keyboard, numbered so each request is seen once.
+struct TextWant {
+  rc::TextKind kind = rc::TextKind::None;
+  bool show = false;
+  uint32_t serial = 0;
+};
+TextWant textWant();
 
 // Starts the app (src/main.cpp's steps) once the first drawable size is
 // known. Main thread, once.

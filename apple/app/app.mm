@@ -50,10 +50,151 @@ bool isMac() {
 
 }  // namespace
 
-// ---- the panel ----
+// ---- typing ----
+
+@class MonsterViewController;
+
+// A near invisible text field that is first responder while the UI wants
+// text, so the system's keyboard, dictation, paste and password managers
+// (which go by textContentType) type into the panel. What it gains or
+// loses becomes Char and Backspace events; keys that edit nothing (arrows,
+// Esc, Tab, Return from a keyboard) go to the panel's own key path.
+@interface MonsterTextProxy : UITextField <UITextFieldDelegate>
+@property(nonatomic, weak) MonsterViewController* owner;
+- (void)clear;
+@end
 
 @interface MonsterViewController : UIViewController <UIContextMenuInteractionDelegate>
+- (void)sendPresses:(NSSet<UIPress*>*)presses down:(BOOL)down event:(UIPressesEvent*)event;
+- (void)typingEnded;
 @end
+
+namespace {
+
+std::u32string utf32(NSString* s) {
+  NSData* d = [s ?: @"" dataUsingEncoding:NSUTF32LittleEndianStringEncoding];
+  return std::u32string(reinterpret_cast<const char32_t*>(d.bytes), d.length / sizeof(char32_t));
+}
+
+// A press the text field should have: one that types, deletes or is a
+// Command shortcut (paste, undo, quit).
+bool editsText(UIPress* p) {
+  UIKey* k = p.key;
+  if (!k) return false;
+  if (k.modifierFlags & UIKeyModifierCommand) return true;
+  if (k.keyCode == UIKeyboardHIDUsageKeyboardDeleteOrBackspace) return true;
+  if (k.modifierFlags & UIKeyModifierControl) return false;
+  NSString* chars = k.characters;
+  if (chars.length == 0) return false;
+  const unichar c = [chars characterAtIndex:0];
+  return c >= 0x20 && c != 0x7f && !(c >= 0xF700 && c <= 0xF8FF);  // not function keys
+}
+
+}  // namespace
+
+@implementation MonsterTextProxy {
+  std::u32string _sent;  // what the panel has from this field
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+  if ((self = [super initWithFrame:frame])) {
+    self.alpha = 0.02;
+    self.textColor = UIColor.clearColor;
+    self.tintColor = UIColor.clearColor;
+    self.userInteractionEnabled = NO;
+    self.autocorrectionType = UITextAutocorrectionTypeNo;
+    self.spellCheckingType = UITextSpellCheckingTypeNo;
+    self.smartQuotesType = UITextSmartQuotesTypeNo;
+    self.smartDashesType = UITextSmartDashesTypeNo;
+    self.smartInsertDeleteType = UITextSmartInsertDeleteTypeNo;
+    self.inlinePredictionType = UITextInlinePredictionTypeNo;
+    self.returnKeyType = UIReturnKeyDefault;
+    self.delegate = self;
+    [self addTarget:self action:@selector(changed) forControlEvents:UIControlEventEditingChanged];
+  }
+  return self;
+}
+
+- (void)setKind:(rc::TextKind)kind {
+  const bool secret = kind == rc::TextKind::Password;
+  self.secureTextEntry = secret;
+  self.textContentType = kind == rc::TextKind::Username ? UITextContentTypeUsername
+                         : secret                       ? UITextContentTypePassword
+                                                        : nil;
+  self.keyboardType = kind == rc::TextKind::Username ? UIKeyboardTypeEmailAddress : UIKeyboardTypeDefault;
+  self.autocapitalizationType = kind == rc::TextKind::Text ? UITextAutocapitalizationTypeSentences
+                                                           : UITextAutocapitalizationTypeNone;
+  [self clear];
+  if (self.isFirstResponder) [self reloadInputViews];
+}
+
+- (void)clear {
+  self.text = @"";
+  _sent.clear();
+}
+
+- (void)changed {
+  if (self.markedTextRange) return;  // still composing
+  const std::u32string now = utf32(self.text);
+  size_t same = 0;
+  while (same < now.size() && same < _sent.size() && now[same] == _sent[same]) ++same;
+  if (_sent.size() > same) applehal::typeBackspace(int(_sent.size() - same));
+  if (now.size() > same) applehal::typeText(now.substr(same));
+  _sent = now;
+}
+
+- (void)deleteBackward {
+  if (self.text.length == 0) {
+    applehal::typeBackspace(1);
+    return;
+  }
+  [super deleteBackward];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField*)field {
+  [self clear];
+  applehal::typeEnter();
+  return NO;
+}
+
+- (void)textFieldDidEndEditing:(UITextField*)field {
+  [self.owner typingEnded];
+}
+
+// Split: the field keeps what edits text, the panel gets the rest.
+- (void)presses:(NSSet<UIPress*>*)presses down:(BOOL)down event:(UIPressesEvent*)event {
+  NSMutableSet<UIPress*>* mine = [NSMutableSet set];
+  NSMutableSet<UIPress*>* panel = [NSMutableSet set];
+  for (UIPress* p in presses) [(editsText(p) ? mine : panel) addObject:p];
+  if (mine.count) {
+    if (down) {
+      [super pressesBegan:mine withEvent:event];
+    } else {
+      [super pressesEnded:mine withEvent:event];
+    }
+  }
+  if (panel.count) {
+    // The panel's cursor may move: what this field holds no longer matches.
+    if (down) [self clear];
+    [self.owner sendPresses:panel down:down event:event];
+  }
+}
+
+- (void)pressesBegan:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event {
+  [self presses:presses down:YES event:event];
+}
+
+- (void)pressesEnded:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event {
+  [self presses:presses down:NO event:event];
+}
+
+- (void)pressesCancelled:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event {
+  [self presses:presses down:NO event:event];
+}
+
+@end
+
+// ---- the panel ----
 
 @implementation MonsterViewController {
   CALayer* _panel;
@@ -64,6 +205,12 @@ bool isMac() {
   BOOL _booted;
   UITouch* _touch;  // the one finger the panel follows
   CGFloat _scrollRest;  // scroll points not yet a whole line
+  MonsterTextProxy* _proxy;
+  UIView* _aboveKeyboard;  // follows the keyboard's top
+  rc::TextKind _kind;
+  uint32_t _askSeen;  // the UI's last keyboard request seen
+  BOOL _wantKeyboard;  // the UI asked for the keyboard, nobody closed it since
+  BOOL _hardwareKeyboard;
 }
 
 - (void)viewDidLoad {
@@ -78,6 +225,21 @@ bool isMac() {
   _panel.actions = @{@"contents" : [NSNull null], @"frame" : [NSNull null], @"bounds" : [NSNull null],
                      @"position" : [NSNull null], @"opacity" : [NSNull null]};
   [self.view.layer addSublayer:_panel];
+
+  _proxy = [[MonsterTextProxy alloc] initWithFrame:CGRectMake(0, 0, 1, 1)];
+  _proxy.owner = self;
+  [_proxy setKind:rc::TextKind::None];
+  [self.view addSubview:_proxy];
+  _aboveKeyboard = [UIView new];
+  _aboveKeyboard.hidden = YES;
+  _aboveKeyboard.translatesAutoresizingMaskIntoConstraints = NO;
+  [self.view addSubview:_aboveKeyboard];
+  [NSLayoutConstraint activateConstraints:@[
+    [_aboveKeyboard.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+    [_aboveKeyboard.widthAnchor constraintEqualToConstant:1],
+    [_aboveKeyboard.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+    [_aboveKeyboard.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor],
+  ]];
 
   // Wheels and trackpads scroll as Up/Down presses; fingers stay touches.
   UIPanGestureRecognizer* scroll = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onScroll:)];
@@ -130,6 +292,12 @@ bool isMac() {
 - (void)viewDidLayoutSubviews {
   [super viewDidLayoutSubviews];
   _area = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
+  // The panel shrinks to stay above the on-screen keyboard.
+  const CGFloat keyboardTop = CGRectGetMaxY(_aboveKeyboard.frame);
+  if (keyboardTop > _area.origin.y && keyboardTop < CGRectGetMaxY(_area)) {
+    _area.size.height = keyboardTop - _area.origin.y;
+  }
+  _proxy.frame = CGRectMake(_area.origin.x, _area.origin.y, 1, 1);
   _scale = self.view.window.screen.scale ?: self.traitCollection.displayScale ?: 1;
   applehal::setDrawable(int(_area.size.width * _scale), int(_area.size.height * _scale), float(_scale));
   if (!_booted && _area.size.width > 0 && _area.size.height > 0) {
@@ -138,7 +306,38 @@ bool isMac() {
   }
 }
 
+// Follows what the UI wants typed: the field's kind, and the keyboard while
+// asked for (on the Mac, or with a keyboard attached, whenever there is a
+// field: no keyboard shows, and keys and password managers can type).
+- (void)followTyping {
+  const applehal::TextWant want = applehal::textWant();
+  if (want.serial != _askSeen) {
+    _askSeen = want.serial;
+    _wantKeyboard = want.show;
+  }
+  if (want.kind != _kind) {
+    _kind = want.kind;
+    [_proxy setKind:_kind];
+  }
+  const BOOL focus = _kind != rc::TextKind::None && (_wantKeyboard || _hardwareKeyboard);
+  if (focus && !_proxy.isFirstResponder) {
+    [_proxy clear];
+    [_proxy becomeFirstResponder];
+  } else if (!focus && _proxy.isFirstResponder) {
+    [_proxy resignFirstResponder];
+  }
+}
+
+// The field lost focus, by the UI's wish or because its keyboard was
+// closed: the UI asks again when the user taps a field.
+- (void)typingEnded {
+  _wantKeyboard = NO;
+  [_proxy clear];
+  [self becomeFirstResponder];
+}
+
 - (void)tick {
+  [self followTyping];
   if (!applehal::takeFrame(_frame) || _frame.w <= 0 || _frame.h <= 0) return;
   CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
   CFDataRef data = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(_frame.bgrx.data()),
@@ -262,7 +461,8 @@ bool isMac() {
 }
 
 - (void)keyboardChanged {
-  applehal::setHardwareKeyboard(isMac() || GCKeyboard.coalescedKeyboard != nil);
+  _hardwareKeyboard = isMac() || GCKeyboard.coalescedKeyboard != nil;
+  applehal::setHardwareKeyboard(_hardwareKeyboard);
 }
 
 - (void)batteryChanged {

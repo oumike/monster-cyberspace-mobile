@@ -121,6 +121,12 @@ std::atomic<bool> mousePointer{false};
 std::atomic<int> batteryPct{-1};
 std::atomic<bool> charging{false};
 std::atomic<void (*)(int)> hapticHandler{nullptr};
+std::atomic<rc::TextKind> fieldKind{rc::TextKind::None};
+std::atomic<uint64_t> keyboardAsk{0};  // the serial << 1 | show
+
+void pushAction(const rc::KeyEvent& e) {
+  if (actionQueue.size() < 512) actionQueue.push_back(e);
+}
 
 }  // namespace
 
@@ -183,6 +189,30 @@ void setBattery(int percent, bool isCharging) {
 }
 
 void setHapticHandler(void (*buzz)(int)) { hapticHandler = buzz; }
+
+void typeText(const std::u32string& text) {
+  std::lock_guard<std::mutex> lock(keyMu);
+  for (const char32_t c : text) {
+    rc::KeyEvent e{rc::Action::Char};
+    e.ch = c;
+    pushAction(e);
+  }
+}
+
+void typeBackspace(int count) {
+  std::lock_guard<std::mutex> lock(keyMu);
+  for (int i = 0; i < count; ++i) pushAction(rc::KeyEvent{rc::Action::Backspace});
+}
+
+void typeEnter() {
+  std::lock_guard<std::mutex> lock(keyMu);
+  pushAction(rc::KeyEvent{rc::Action::Select});
+}
+
+TextWant textWant() {
+  const uint64_t ask = keyboardAsk;
+  return TextWant{fieldKind, (ask & 1) != 0, uint32_t(ask >> 1)};
+}
 
 bool takeFrame(Frame& out) {
   std::lock_guard<std::mutex> lock(frameMu);
@@ -250,9 +280,10 @@ void backlight(bool on) {
   changed = true;
 }
 
+// The system owns brightness (board::systemScreen): a saved level from
+// before is ignored.
 void backlightLevel(uint8_t l) {
   std::lock_guard<std::mutex> lock(frameMu);
-  level = l;
   lit = l > 0;
   changed = true;
 }
@@ -367,6 +398,15 @@ bool doubleTapWakes() { return true; }
 bool upDownOnly() { return false; }
 bool sideNav() { return false; }
 void textEntry(bool) {}
+// The system's keyboard, and its password managers, type instead of the
+// docked one; the system owns brightness, the timeout and the lock.
+bool systemKeyboard() { return true; }
+void showSystemKeyboard(bool on) {
+  const uint64_t ask = keyboardAsk;
+  keyboardAsk = (((ask >> 1) + 1) << 1) | (on ? 1 : 0);
+}
+void textField(rc::TextKind kind) { fieldKind = kind; }
+bool systemScreen() { return true; }
 bool eink() { return false; }
 bool tallTouchBar() { return true; }
 bool homeStatus() { return true; }
