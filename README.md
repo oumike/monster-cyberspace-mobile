@@ -30,7 +30,8 @@ What this repository adds, in `apple/`:
   help). Command shortcuts stay the system's.
 - **Mouse and trackpad:** click is a tap, right-click opens Options, the wheel
   scrolls.
-- **Zoom:** Settings → Zoom picks Auto (the screen's scale) or 1x–3x.
+- **Zoom:** Settings → Zoom picks Auto (a panel of about 480×270 or more,
+  1–3 points per pixel) or 1x–3x points per pixel.
 - **Files:** settings live in the app's Application Support folder. Backups go
   to the app's Documents folder, which the Files app (iOS) shows under
   "On My iPhone/iPad → Monster".

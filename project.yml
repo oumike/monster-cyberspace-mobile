@@ -178,7 +178,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.oumike.monster-cyberspace-mobile
         PRODUCT_NAME: Monster
-        TARGETED_DEVICE_FAMILY: "1,2"
+        # 6: the Mac build is "Optimized for Mac", not iPad scaled to 77%,
+        # so the panel's pixels stay sharp and right clicks arrive whole.
+        TARGETED_DEVICE_FAMILY: "1,2,6"
         SUPPORTS_MACCATALYST: YES
         DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

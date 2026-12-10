@@ -31,6 +31,10 @@ namespace wf = rc::winfit;
 // The smallest panel: the CardputerZero's LCD, which every screen fits.
 constexpr int kMinPanelW = 320;
 constexpr int kMinPanelH = 170;
+// Auto's goal: a panel about this size, so the text isn't point-sized.
+constexpr int kAutoPanelW = 480;
+constexpr int kAutoPanelH = 270;
+constexpr int kAutoMaxPoints = 3;
 constexpr uint32_t kResizeEveryMs = 50;
 
 const auto started = std::chrono::steady_clock::now();
@@ -58,11 +62,19 @@ struct Fit {
   int w, h, zoom, offX, offY;
 };
 
-// frameMu held. Auto: one panel pixel per point. A set zoom: that many
-// device pixels per panel pixel. Either drops until the panel is at least
-// the LCD's size.
+// frameMu held. Auto: the biggest zoom that leaves a panel of at least
+// kAutoPanelW x kAutoPanelH, between one and kAutoMaxPoints points per panel
+// pixel. A set zoom: that many points per panel pixel. Either drops until the
+// panel is at least the LCD's size.
 Fit fitNow() {
-  int z = zoomSetting == wf::kZoomAuto ? int(std::lround(screenScale)) : zoomSetting;
+  int z;
+  if (zoomSetting == wf::kZoomAuto) {
+    const int onePoint = std::max(1, int(std::lround(screenScale)));
+    z = std::max(onePoint, std::min(onePoint * kAutoMaxPoints,
+                                     std::min(drawW / kAutoPanelW, drawH / kAutoPanelH)));
+  } else {
+    z = int(std::lround(zoomSetting * screenScale));
+  }
   if (z < 1) z = 1;
   while (z > 1 && (drawW / z < kMinPanelW || drawH / z < kMinPanelH)) --z;
   Fit f{std::max(1, drawW / z), std::max(1, drawH / z), z, 0, 0};

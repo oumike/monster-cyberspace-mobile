@@ -52,7 +52,7 @@ bool isMac() {
 
 // ---- the panel ----
 
-@interface MonsterViewController : UIViewController
+@interface MonsterViewController : UIViewController <UIContextMenuInteractionDelegate>
 @end
 
 @implementation MonsterViewController {
@@ -84,6 +84,10 @@ bool isMac() {
   scroll.allowedScrollTypesMask = UIScrollTypeMaskAll;
   scroll.allowedTouchTypes = @[];
   [self.view addGestureRecognizer:scroll];
+
+  // The Mac's right click never reaches touchesBegan (an iPad's does): it
+  // asks for a context menu, which becomes Options instead.
+  if (isMac()) [self.view addInteraction:[[UIContextMenuInteraction alloc] initWithDelegate:self]];
 
   applehal::setPointerIsMouse(isMac());
   [self keyboardChanged];
@@ -191,6 +195,12 @@ bool isMac() {
 
 - (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
   [self touchesEnded:touches withEvent:event];
+}
+
+- (UIContextMenuConfiguration*)contextMenuInteraction:(UIContextMenuInteraction*)interaction
+                        configurationForMenuAtLocation:(CGPoint)location {
+  applehal::secondaryClick();
+  return nil;
 }
 
 - (void)onScroll:(UIPanGestureRecognizer*)g {

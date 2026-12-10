@@ -67,6 +67,13 @@ jobs:
             build | tee build/xcodebuild.log | grep -E "error:|warning: .*apple/|BUILD (SUCCEEDED|FAILED)" || true
           test -d "build/Build/Products/${{ matrix.products }}/Monster.app"
 
+      - name: Check the Mac idiom
+        if: matrix.slug == 'mac-catalyst'
+        run: |
+          plist="build/Build/Products/${{ matrix.products }}/Monster.app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily' "$plist"
+          /usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily' "$plist" | grep -qx ' *6'
+
       - name: Package
         run: |
           ditto -c -k --keepParent "build/Build/Products/${{ matrix.products }}/Monster.app" \
