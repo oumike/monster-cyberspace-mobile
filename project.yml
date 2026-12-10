@@ -90,6 +90,7 @@ targets:
     dependencies:
       - target: lvgl
       - sdk: AVFoundation.framework
+      - sdk: CoreGraphics.framework
       - sdk: GameController.framework
       - sdk: QuartzCore.framework
       - sdk: UIKit.framework
