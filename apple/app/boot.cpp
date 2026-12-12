@@ -37,7 +37,6 @@ void boot() {
 #if RC_FEAT_ENTRIES
   lockedFeed().with([](FeedState& s) { s.unreadFilter = app().cfg.unreadFilter; });
 #endif
-  board::setVolume(app().cfg.volume);
 #if RC_FEAT_MASCOT
   mascotstore::load(app().mascot);
 #endif

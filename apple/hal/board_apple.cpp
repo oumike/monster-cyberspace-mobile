@@ -22,6 +22,7 @@
 #include "apple_hal.h"
 #include "hal/board.h"
 #include "input/keymap_cardputer_zero.h"
+#include "ui/volume.h"
 #include "ui/window_fit.h"
 
 namespace {
@@ -335,14 +336,10 @@ bool pollKey(rc::KeyEvent& out) {
 int batteryPercent() { return batteryPct; }
 bool externalPower() { return charging; }
 
-namespace {
-std::atomic<uint8_t> volumePct{50};
-}
-
+// The system's volume buttons and silent switch set how loud a beep is, so
+// there is no Volume setting here (hasVolume stays the default false).
 bool hasSound() { return true; }
-void beep(int freqHz, int ms) { applehal::playTone(freqHz, ms, volumePct); }
-bool hasVolume() { return true; }
-void setVolume(uint8_t pct) { volumePct = pct; }
+void beep(int freqHz, int ms) { applehal::playTone(freqHz, ms, rc::kVolumeDefault); }
 
 bool hasHaptic() { return hapticHandler.load() != nullptr; }
 void haptic(int ms) {

@@ -16,15 +16,16 @@ What this repository adds, in `apple/`:
 | --- | --- |
 | `apple/hal/board_apple.cpp` | The board (`src/hal/board.h`): the panel fills the window's safe area at a whole-number zoom, touch, hardware keys, battery, beep and haptics. |
 | `apple/hal/apple_keys.*` | Hardware keyboard keys (USB HID usages) as the CardputerZero's key codes; Option is Fn, right Option is Compose. |
-| `apple/hal/audio_apple.mm` | Beeps through AVAudioEngine (the Ambient category, so the silent switch wins). |
+| `apple/hal/audio_apple.mm` | Beeps through AVAudioEngine (the Ambient category, so the silent switch wins and the system volume sets how loud). |
 | `apple/net/https_client.mm`, `apple/net/sse_client.mm` | HTTPS and the live event streams on NSURLSession, in place of libcurl. |
 | `apple/app/boot.cpp` | The app's start-up, as `src/main.cpp`. |
 | `apple/app/app.mm` | The UIKit app: window, frames, touches, keys, wheel and trackpad scrolling, keyboard and battery. |
+| `apple/Resources/PrivacyInfo.xcprivacy` | The privacy manifest the App Store asks for: no tracking, no data collected, file metadata read only inside the app's container. |
 
 ## Using it
 
 - **Touch:** as on the touch boards: tap, drag, the `‹` and `⋯` corners, edge
-  swipes for Back and Options, double tap to wake.
+  swipes for Back and Options.
 - **Keyboard:** with a hardware keyboard (iPad, Mac) it behaves as the
   CardputerZero: arrows, Enter, Esc or Backspace for Back, Tab, F-keys (F10 is
   help). Command shortcuts stay the system's.
@@ -37,6 +38,10 @@ What this repository adds, in `apple/`:
   "On My iPhone/iPad → Monster".
 - **Web config** is an opt-in on port 8765 with a page password, as on Linux.
   iOS asks for Local Network access the first time.
+
+The system owns the screen and the sound: brightness, auto-lock and volume
+are iOS's (Control Center and the volume buttons), so Settings has no
+Brightness, Screen timeout or Volume, and the silent switch silences beeps.
 
 Not on this port: OTA updates (the App Store or a new build updates it),
 Wi-Fi management (the system owns Wi-Fi) and the setup access point.
