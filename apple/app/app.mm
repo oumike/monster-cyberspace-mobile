@@ -11,6 +11,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 
@@ -54,16 +55,12 @@ bool isMac() {
 
 @class MonsterViewController;
 
-// A near invisible text field that is first responder while the UI wants
-// text, so the system's keyboard, dictation and paste type into the panel.
-// What it gains or loses becomes Char and Backspace events; keys that edit
-// nothing (arrows, Esc, Tab, Return from a keyboard) go to the panel's own
-// key path.
-//
-// The login form has a pair of them, a username and a password field, both
-// in the view while the form is up, as a login form in any other app: so
-// AutoFill, 1Password, LastPass and the like see a login form and fill both
-// at once. These mirror their panel field: their whole text replaces it.
+// The login form's pair of near invisible text fields, a username and a
+// password field, both in the view while the form is up, as a login form in
+// any other app: so AutoFill, 1Password, LastPass and the like see a login
+// form and fill both at once. Each mirrors its panel field: its whole text
+// replaces it. Keys that edit nothing (arrows, Esc, Tab, Return from a
+// keyboard) go to the panel's own key path.
 @interface MonsterTextProxy : UITextField <UITextFieldDelegate>
 @property(nonatomic, weak) MonsterViewController* owner;
 - (instancetype)initForLoginField:(int)field;
@@ -72,9 +69,25 @@ bool isMac() {
 - (void)sync;
 @end
 
+// Every other field's near invisible stand-in, first responder while the UI
+// wants text, so the system's keyboard, dictation and paste type into the
+// panel. It holds the panel's focused field whole (board::systemTextEdit):
+// its edits and its cursor and selection (the space bar's cursor drag, Cut,
+// Copy, Paste, Select All) go to the field, and it follows the field's own
+// changes. A long press on the field selects the word there and shows the
+// edit menu. On a screen that publishes no field it types into the panel as
+// keys, holding only what was typed since it last emptied.
+@interface MonsterTextMirror : UITextView <UITextViewDelegate>
+@property(nonatomic, weak) MonsterViewController* owner;
+- (void)setKind:(rc::TextKind)kind;
+- (void)reset;
+- (void)follow;
+@end
+
 @interface MonsterViewController : UIViewController <UIContextMenuInteractionDelegate>
 - (void)sendPresses:(NSSet<UIPress*>*)presses down:(BOOL)down event:(UIPressesEvent*)event;
 - (void)typingEnded;
+- (CGPoint)lastTouch;
 @end
 
 namespace {
@@ -84,13 +97,39 @@ std::u32string utf32(NSString* s) {
   return std::u32string(reinterpret_cast<const char32_t*>(d.bytes), d.length / sizeof(char32_t));
 }
 
-// A press the text field should have: one that types, deletes or is a
-// Command shortcut (paste, undo, quit).
+NSString* nsString(const std::u32string& s) {
+  return [[NSString alloc] initWithBytes:s.data()
+                                  length:s.size() * sizeof(char32_t)
+                                encoding:NSUTF32LittleEndianStringEncoding];
+}
+
+// Code points to UTF-16 units into t, and back into s.
+NSUInteger utf16At(const std::u32string& t, size_t cp) {
+  NSUInteger u = 0;
+  for (size_t i = 0; i < cp && i < t.size(); ++i) u += t[i] > 0xFFFF ? 2 : 1;
+  return u;
+}
+
+size_t codePointAt(NSString* s, NSUInteger u) {
+  size_t n = 0;
+  for (NSUInteger i = 0; i < u && i < s.length; ++n)
+    i += CFStringIsSurrogateHighCharacter([s characterAtIndex:i]) && i + 1 < s.length ? 2 : 1;
+  return n;
+}
+
+// A press the text field should have: one that types, deletes, selects
+// (Shift or Option with an arrow) or is a Command shortcut (paste, undo,
+// quit).
 bool editsText(UIPress* p) {
   UIKey* k = p.key;
   if (!k) return false;
   if (k.modifierFlags & UIKeyModifierCommand) return true;
   if (k.keyCode == UIKeyboardHIDUsageKeyboardDeleteOrBackspace) return true;
+  const bool arrow = k.keyCode == UIKeyboardHIDUsageKeyboardLeftArrow ||
+                     k.keyCode == UIKeyboardHIDUsageKeyboardRightArrow ||
+                     k.keyCode == UIKeyboardHIDUsageKeyboardUpArrow ||
+                     k.keyCode == UIKeyboardHIDUsageKeyboardDownArrow;
+  if (arrow) return (k.modifierFlags & (UIKeyModifierShift | UIKeyModifierAlternate)) != 0;
   if (k.modifierFlags & UIKeyModifierControl) return false;
   NSString* chars = k.characters;
   if (chars.length == 0) return false;
@@ -253,6 +292,241 @@ bool editsText(UIPress* p) {
 
 @end
 
+@implementation MonsterTextMirror {
+  std::u32string _text;  // what the view holds, in code points
+  BOOL _mirror;          // it holds the panel's field whole
+  BOOL _multiline;
+  BOOL _quiet;           // the text or selection is being set from the panel's
+  size_t _sentAnchor, _sentCursor;
+  uint32_t _holdsSeen;
+  BOOL _holdsKnown;
+  UIEditMenuInteraction* _menu;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+  if ((self = [super initWithFrame:frame textContainer:nil])) {
+    self.alpha = 0.02;
+    self.backgroundColor = UIColor.clearColor;
+    self.textColor = UIColor.clearColor;
+    self.tintColor = UIColor.clearColor;
+    self.scrollsToTop = NO;
+    self.font = [UIFont systemFontOfSize:17];
+    self.smartInsertDeleteType = UITextSmartInsertDeleteTypeNo;
+    [self setAssists:NO];
+    self.delegate = self;
+    _menu = [[UIEditMenuInteraction alloc] initWithDelegate:nil];
+    [self addInteraction:_menu];
+  }
+  return self;
+}
+
+// iOS's own typing help: autocorrection, the spell-check underline, the
+// QuickType suggestions over the keyboard, inline predictions and smart
+// punctuation. For text, not for an email or a password. (The UI's own
+// spell check is compiled out: RC_FEAT_SPELL=0.)
+- (void)setAssists:(BOOL)on {
+  self.autocorrectionType = on ? UITextAutocorrectionTypeYes : UITextAutocorrectionTypeNo;
+  self.spellCheckingType = on ? UITextSpellCheckingTypeYes : UITextSpellCheckingTypeNo;
+  self.smartQuotesType = on ? UITextSmartQuotesTypeYes : UITextSmartQuotesTypeNo;
+  self.smartDashesType = on ? UITextSmartDashesTypeYes : UITextSmartDashesTypeNo;
+  if (@available(iOS 17.0, macCatalyst 17.0, *))
+    self.inlinePredictionType = on ? UITextInlinePredictionTypeYes : UITextInlinePredictionTypeNo;
+}
+
+- (void)setKind:(rc::TextKind)kind {
+  const bool secret = kind == rc::TextKind::Password;
+  [self setAssists:kind == rc::TextKind::Text];
+  self.secureTextEntry = secret;
+  self.textContentType = kind == rc::TextKind::Username ? UITextContentTypeUsername
+                         : secret                       ? UITextContentTypePassword
+                                                        : nil;
+  self.keyboardType = kind == rc::TextKind::Username ? UIKeyboardTypeEmailAddress : UIKeyboardTypeDefault;
+  self.autocapitalizationType = kind == rc::TextKind::Text ? UITextAutocapitalizationTypeSentences
+                                                           : UITextAutocapitalizationTypeNone;
+  [self reset];
+  if (self.isFirstResponder) [self reloadInputViews];
+}
+
+// Typing as keys: what it holds no longer matches the panel (a tap moved
+// the cursor, or sent), and an autocorrection must not reach back into it.
+// A mirror follows the panel instead.
+- (void)reset {
+  if (_mirror) return;
+  [self setQuietly:std::u32string() anchor:0 cursor:0];
+}
+
+- (void)setQuietly:(const std::u32string&)text anchor:(size_t)anchor cursor:(size_t)cursor {
+  _quiet = YES;
+  if (text != _text || utf32(self.text) != text) self.text = nsString(text);
+  _text = text;
+  const size_t lo = std::min(anchor, cursor), hi = std::max(anchor, cursor);
+  const NSUInteger a = utf16At(text, lo);
+  self.selectedRange = NSMakeRange(a, utf16At(text, hi) - a);
+  _sentAnchor = anchor;
+  _sentCursor = cursor;
+  _quiet = NO;
+}
+
+// The selection in code points: a caret, or a range with the cursor at its end.
+- (void)selectionAnchor:(size_t*)anchor cursor:(size_t*)cursor {
+  NSString* s = self.text;
+  const NSRange r = self.selectedRange;
+  *anchor = codePointAt(s, r.location);
+  *cursor = codePointAt(s, NSMaxRange(r));
+}
+
+- (void)sendSelection {
+  size_t a, c;
+  [self selectionAnchor:&a cursor:&c];
+  if (a == _sentAnchor && c == _sentCursor) return;
+  _sentAnchor = a;
+  _sentCursor = c;
+  applehal::setSelection(a, c);
+}
+
+- (void)textViewDidChange:(UITextView*)view {
+  if (_quiet || self.markedTextRange) return;  // still composing
+  const std::u32string now = utf32(self.text);
+  if (now == _text) return;
+  size_t same = 0;
+  while (same < now.size() && same < _text.size() && now[same] == _text[same]) ++same;
+  if (!_mirror) {
+    if (_text.size() > same) applehal::typeBackspace(int(_text.size() - same));
+    if (now.size() > same) applehal::typeText(now.substr(same));
+    _text = now;
+    return;
+  }
+  size_t tail = 0;
+  while (tail < now.size() - same && tail < _text.size() - same &&
+         now[now.size() - 1 - tail] == _text[_text.size() - 1 - tail])
+    ++tail;
+  std::u32string with = now.substr(same, now.size() - same - tail);
+  // A paste into one line: new lines become spaces (and the panel's text
+  // comes back here as it took it).
+  if (!_multiline) std::replace(with.begin(), with.end(), U'\n', U' ');
+  size_t a, c;
+  [self selectionAnchor:&a cursor:&c];
+  applehal::editText(same, _text.size() - tail, with, a, c);
+  _sentAnchor = a;
+  _sentCursor = c;
+  _text = now;
+}
+
+- (void)textViewDidChangeSelection:(UITextView*)view {
+  // An edit sends its own selection (textViewDidChange).
+  if (_quiet || !_mirror || self.markedTextRange || utf32(self.text) != _text) return;
+  [self sendSelection];
+}
+
+// Return: a new line in a field that takes them, else the panel's Enter.
+- (BOOL)textView:(UITextView*)view shouldChangeTextInRange:(NSRange)range replacementText:(NSString*)text {
+  if ([text isEqualToString:@"\n"] && !(_mirror && _multiline)) {
+    [self reset];
+    applehal::typeEnter();
+    return NO;
+  }
+  return YES;
+}
+
+- (void)textViewDidEndEditing:(UITextView*)view {
+  __weak MonsterViewController* owner = self.owner;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [owner typingEnded];
+  });
+}
+
+// Each frame: the panel's field, once it has taken everything sent to it.
+- (void)follow {
+  const applehal::TextState st = applehal::textState();
+  if (!_holdsKnown) {
+    _holdsKnown = YES;
+    _holdsSeen = st.holds;
+  }
+  if (st.field != _mirror) {
+    _mirror = st.field;
+    if (!_mirror) [self reset];
+  }
+  _multiline = st.multiline;
+  if (!_mirror || !st.settled || self.markedTextRange) return;
+  size_t a, c;
+  [self selectionAnchor:&a cursor:&c];
+  const size_t lo = std::min(st.anchor, st.cursor), hi = std::max(st.anchor, st.cursor);
+  if (st.text != _text || a != lo || c != hi) [self setQuietly:st.text anchor:st.anchor cursor:st.cursor];
+  if (st.holds != _holdsSeen) {
+    _holdsSeen = st.holds;
+    [self selectWordWithMenu];
+  }
+}
+
+// A long press: the word under it (the panel put the cursor there), and
+// Cut, Copy, Paste and the rest by the finger.
+- (void)selectWordWithMenu {
+  UITextPosition* at = self.selectedTextRange.start;
+  if (at) {
+    id<UITextInputTokenizer> words = self.tokenizer;
+    UITextRange* w = [words rangeEnclosingPosition:at
+                                   withGranularity:UITextGranularityWord
+                                       inDirection:UITextStorageDirectionForward];
+    if (!w) {
+      w = [words rangeEnclosingPosition:at
+                        withGranularity:UITextGranularityWord
+                            inDirection:UITextStorageDirectionBackward];
+    }
+    if (w && !w.isEmpty) self.selectedTextRange = w;
+    [self sendSelection];
+  }
+  if (!self.isFirstResponder) return;
+  const CGPoint p = [self convertPoint:[self.owner lastTouch] fromView:self.owner.view];
+  [_menu presentEditMenuWithConfiguration:[UIEditMenuConfiguration configurationWithIdentifier:nil sourcePoint:p]];
+}
+
+// Touches go to the panel. (With user interaction off instead, the view
+// can't become first responder.)
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent*)event {
+  return NO;
+}
+
+// Backspace in an empty field is the panel's (it may mean Back).
+- (void)deleteBackward {
+  if (self.text.length == 0) {
+    applehal::typeBackspace(1);
+    return;
+  }
+  [super deleteBackward];
+}
+
+// Split: the view keeps what edits text, the panel gets the rest.
+- (void)presses:(NSSet<UIPress*>*)presses down:(BOOL)down event:(UIPressesEvent*)event {
+  NSMutableSet<UIPress*>* mine = [NSMutableSet set];
+  NSMutableSet<UIPress*>* panel = [NSMutableSet set];
+  for (UIPress* p in presses) [(editsText(p) ? mine : panel) addObject:p];
+  if (mine.count) {
+    if (down) {
+      [super pressesBegan:mine withEvent:event];
+    } else {
+      [super pressesEnded:mine withEvent:event];
+    }
+  }
+  if (panel.count) {
+    if (down) [self reset];
+    [self.owner sendPresses:panel down:down event:event];
+  }
+}
+
+- (void)pressesBegan:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event {
+  [self presses:presses down:YES event:event];
+}
+
+- (void)pressesEnded:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event {
+  [self presses:presses down:NO event:event];
+}
+
+- (void)pressesCancelled:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event {
+  [self presses:presses down:NO event:event];
+}
+
+@end
+
 // ---- the panel ----
 
 @implementation MonsterViewController {
@@ -264,7 +538,8 @@ bool editsText(UIPress* p) {
   BOOL _booted;
   UITouch* _touch;  // the one finger the panel follows
   CGFloat _scrollRest;  // scroll points not yet a whole line
-  MonsterTextProxy* _proxy;
+  CGPoint _touchAt;  // where the last finger went down or moved to, in the view
+  MonsterTextMirror* _proxy;
   MonsterTextProxy* _loginUser;  // the login form's pair, in the view while it's up
   MonsterTextProxy* _loginPass;
   BOOL _loginUp;
@@ -289,7 +564,7 @@ bool editsText(UIPress* p) {
                      @"position" : [NSNull null], @"opacity" : [NSNull null]};
   [self.view.layer addSublayer:_panel];
 
-  _proxy = [[MonsterTextProxy alloc] initWithFrame:CGRectMake(0, 0, 1, 1)];
+  _proxy = [[MonsterTextMirror alloc] initWithFrame:CGRectMake(0, 0, 1, 1)];
   _proxy.owner = self;
   [_proxy setKind:rc::TextKind::None];
   [self.view addSubview:_proxy];
@@ -370,7 +645,8 @@ bool editsText(UIPress* p) {
   if (keyboardTop > _area.origin.y && keyboardTop < CGRectGetMaxY(_area)) {
     _area.size.height = keyboardTop - _area.origin.y;
   }
-  _proxy.frame = CGRectMake(_area.origin.x, _area.origin.y, 1, 1);
+  // The panel's size, so the edit menu can point anywhere on it.
+  _proxy.frame = _area;
   _loginUser.frame = CGRectMake(_area.origin.x, _area.origin.y, 1, 1);
   _loginPass.frame = CGRectMake(_area.origin.x + 1, _area.origin.y, 1, 1);
   _scale = self.view.window.screen.scale ?: self.traitCollection.displayScale ?: 1;
@@ -398,17 +674,18 @@ bool editsText(UIPress* p) {
   }
   // Signing in empties the form's password.
   if (_loginUp && before == rc::TextKind::Password && _kind == rc::TextKind::None) [_loginPass seed:@""];
-  MonsterTextProxy* target = _kind == rc::TextKind::Username && _loginUp   ? _loginUser
-                             : _kind == rc::TextKind::Password && _loginUp ? _loginPass
-                                                                           : _proxy;
+  UIView* target = _kind == rc::TextKind::Username && _loginUp   ? _loginUser
+                  : _kind == rc::TextKind::Password && _loginUp ? _loginPass
+                                                                : _proxy;
   const BOOL focus = _kind != rc::TextKind::None && (_wantKeyboard || _hardwareKeyboard);
   if (focus && !target.isFirstResponder) {
-    if (target == _proxy) [_proxy clear];
+    if (target == _proxy) [_proxy reset];
     [target becomeFirstResponder];
   } else if (!focus) {
-    for (MonsterTextProxy* p in @[ _proxy, _loginUser, _loginPass ])
+    for (UIView* p in @[ _proxy, _loginUser, _loginPass ])
       if (p.isFirstResponder) [p resignFirstResponder];
   }
+  [_proxy follow];
   if (_loginUp) {
     [_loginUser sync];
     [_loginPass sync];
@@ -445,10 +722,10 @@ bool editsText(UIPress* p) {
 // closed: the UI asks again when the user taps a field. Moving between the
 // login form's fields is not an end.
 - (void)typingEnded {
-  for (MonsterTextProxy* p in @[ _proxy, _loginUser, _loginPass ])
+  for (UIView* p in @[ _proxy, _loginUser, _loginPass ])
     if (p.isFirstResponder) return;
   _wantKeyboard = NO;
-  [_proxy clear];
+  [_proxy reset];
   [self becomeFirstResponder];
 }
 
@@ -489,9 +766,8 @@ bool editsText(UIPress* p) {
   _touch = touches.anyObject;
   int x, y;
   [self pointOf:_touch x:&x y:&y];
-  // A tap may move the panel's cursor or send: what the text field holds no
-  // longer matches, and an autocorrection must not reach back into it.
-  [_proxy clear];
+  _touchAt = [_touch locationInView:self.view];
+  [_proxy reset];
   applehal::touchDown(x, y);
 }
 
@@ -499,7 +775,12 @@ bool editsText(UIPress* p) {
   if (!_touch || ![touches containsObject:_touch]) return;
   int x, y;
   [self pointOf:_touch x:&x y:&y];
+  _touchAt = [_touch locationInView:self.view];
   applehal::touchMove(x, y);
+}
+
+- (CGPoint)lastTouch {
+  return _touchAt;
 }
 
 - (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {

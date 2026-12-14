@@ -132,8 +132,26 @@ std::atomic<uint32_t> loginSerial{0};
 std::mutex loginMu;
 std::u32string loginEmailText;  // loginMu
 
+// Actions queued and taken (keyMu): a text state published with every one
+// taken is settled.
+uint64_t actionsQueued = 0, actionsTaken = 0;
+
+// Room for a long paste, a Char each.
 void pushAction(const rc::KeyEvent& e) {
-  if (actionQueue.size() < 512) actionQueue.push_back(e);
+  if (actionQueue.size() >= 16384) return;
+  actionQueue.push_back(e);
+  ++actionsQueued;
+}
+
+std::mutex textMu;
+applehal::TextState shownText;  // textMu
+uint64_t shownTaken = 0;        // textMu: actionsTaken when shownText was published
+
+rc::KeyEvent selectionEvent(size_t anchor, size_t cursor) {
+  rc::KeyEvent e{rc::Action::SetSelection};
+  e.anchor = int16_t(std::min<size_t>(anchor, INT16_MAX));
+  e.index = int16_t(std::min<size_t>(cursor, INT16_MAX));
+  return e;
 }
 
 }  // namespace
@@ -180,12 +198,12 @@ void key(uint16_t code, bool down) {
 void scroll(int steps) {
   std::lock_guard<std::mutex> lock(keyMu);
   const rc::Action a = steps < 0 ? rc::Action::Up : rc::Action::Down;
-  for (int i = 0, n = std::abs(steps); i < n && actionQueue.size() < 64; ++i) actionQueue.push_back(rc::KeyEvent{a});
+  for (int i = 0, n = std::abs(steps); i < n && actionQueue.size() < 64; ++i) pushAction(rc::KeyEvent{a});
 }
 
 void secondaryClick() {
   std::lock_guard<std::mutex> lock(keyMu);
-  if (actionQueue.size() < 64) actionQueue.push_back(rc::KeyEvent{rc::Action::Options});
+  if (actionQueue.size() < 64) pushAction(rc::KeyEvent{rc::Action::Options});
 }
 
 void setHardwareKeyboard(bool present) { hardwareKeyboard = present; }
@@ -229,6 +247,37 @@ void fillField(uint8_t field, const std::u32string& text) {
     e.ch = c;
     pushAction(e);
   }
+}
+
+void editText(size_t start, size_t end, const std::u32string& with, size_t anchor, size_t cursor) {
+  std::lock_guard<std::mutex> lock(keyMu);
+  // Select what goes (or put the cursor where the text goes in); Backspace
+  // deletes a selection, typing replaces it.
+  pushAction(selectionEvent(start, end));
+  if (end > start) pushAction(rc::KeyEvent{rc::Action::Backspace});
+  for (const char32_t c : with) {
+    rc::KeyEvent e{rc::Action::Char};
+    e.ch = c;
+    pushAction(e);
+  }
+  pushAction(selectionEvent(anchor, cursor));
+}
+
+void setSelection(size_t anchor, size_t cursor) {
+  std::lock_guard<std::mutex> lock(keyMu);
+  pushAction(selectionEvent(anchor, cursor));
+}
+
+TextState textState() {
+  uint64_t queued;
+  {
+    std::lock_guard<std::mutex> lock(keyMu);
+    queued = actionsQueued;
+  }
+  std::lock_guard<std::mutex> lock(textMu);
+  TextState s = shownText;
+  s.settled = shownTaken == queued;
+  return s;
 }
 
 TextWant textWant() {
@@ -340,6 +389,7 @@ bool pollKey(rc::KeyEvent& out) {
     if (!actionQueue.empty()) {
       out = actionQueue.front();
       actionQueue.pop_front();
+      ++actionsTaken;
       return true;
     }
   }
@@ -452,6 +502,27 @@ bool systemStatus() { return true; }
 // on a phone.
 bool largerText() { return true; }
 bool postButton() { return true; }
+// The field is iOS's to edit: the cursor drag, selection, cut, copy and paste
+// (app.mm's text mirror).
+bool systemTextEdit() { return true; }
+
+void textState(const std::u32string* text, size_t cursor, size_t anchor, bool multiline, uint32_t holds) {
+  uint64_t taken;
+  {
+    std::lock_guard<std::mutex> lock(keyMu);
+    taken = actionsTaken;
+  }
+  std::lock_guard<std::mutex> lock(textMu);
+  applehal::TextState& s = shownText;
+  s.field = text != nullptr;
+  if (text && s.text != *text) s.text = *text;
+  if (!text) s.text.clear();
+  s.cursor = cursor;
+  s.anchor = anchor;
+  s.multiline = multiline;
+  s.holds = holds;
+  shownTaken = taken;
+}
 
 // The system keeps the clock; there is no GPS or RTC to read.
 bool hasGps() { return false; }

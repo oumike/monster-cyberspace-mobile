@@ -33,7 +33,10 @@ What this repository adds, in `apple/`:
 - **Typing:** text goes through iOS's own text input, with autocorrection,
   spell checking, QuickType suggestions, predictions and smart punctuation as
   set in iOS Settings → General → Keyboard (not for email or password fields).
-  Monster's own spell check is left out (`RC_FEAT_SPELL=0`).
+  Monster's own spell check is left out (`RC_FEAT_SPELL=0`). Hold the space
+  bar and slide to move the cursor; long-press a field to select a word and
+  open Cut, Copy, Paste and Select All; Shift or Option with the arrows
+  selects on a hardware keyboard.
 - **Mouse and trackpad:** click is a tap, right-click opens Options, the wheel
   scrolls.
 - **Zoom:** Settings → Zoom picks Auto (a panel of about 480×270 or more,

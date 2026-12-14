@@ -5,6 +5,7 @@
 // zoom, as in the CardputerZero simulator's desktop window (ui/window_fit.h).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -45,6 +46,11 @@ void typeEnter();
 // A password manager's fill (or typing) into the login form's field `field`
 // (0 email, 1 password): the field's whole text becomes `text`.
 void fillField(uint8_t field, const std::u32string& text);
+// The focused field's edits from the system's text editing
+// (board::systemTextEdit), in code points: text[start, end) becomes `with`,
+// then the selection runs from anchor to cursor.
+void editText(size_t start, size_t end, const std::u32string& with, size_t anchor, size_t cursor);
+void setSelection(size_t anchor, size_t cursor);
 
 // ---- HAL -> main thread ----
 
@@ -72,6 +78,17 @@ struct TextWant {
 TextWant textWant();
 // The email the login form opened with (its loginSerial's).
 std::u32string loginEmail();
+
+// The focused field as the UI last showed it (board::textState).
+struct TextState {
+  bool field = false;  // a field the system edits as a whole has focus
+  std::u32string text;
+  size_t cursor = 0, anchor = 0;
+  bool multiline = false;
+  uint32_t holds = 0;    // long presses on a field so far
+  bool settled = false;  // every edit and key sent so far is in it
+};
+TextState textState();
 
 // Starts the app (src/main.cpp's steps) once the first drawable size is
 // known. Main thread, once.
