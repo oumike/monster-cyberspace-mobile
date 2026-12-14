@@ -44,15 +44,16 @@ What this repository adds, in `apple/`:
   AutoFill (Passwords), 1Password, LastPass and the like fill both, and iOS
   may offer to save the password after you sign in.
 
-- **Text size:** each size is a step bigger than on the devices: Compact is
-  their Large, then Comfortable and Large above it.
+- **Text size:** Settings → Text size lists the sizes; each is a step bigger
+  than on the devices: Compact is their Large, then Comfortable and Large
+  above it.
 
 The system owns the screen, the sound and the status: brightness, auto-lock
 and volume are iOS's (Control Center and the volume buttons), so Settings has
 no Brightness, Screen timeout or Volume, and the silent switch silences beeps.
-iOS's status bar shows the clock, Wi-Fi and battery, so the app's top bar and
-Home leave them out (Home shows just the account), and the time zone is the
-one set on the phone (Settings has no Time zone).
+iOS's status bar shows the clock, Wi-Fi and battery, so the app's top bar,
+Home and Settings leave them out (Settings has no Wi-Fi), and the time zone
+is the one set on the phone (Settings has no Time zone).
 
 Not on this port: OTA updates (the App Store or a new build updates it),
 Wi-Fi management (the system owns Wi-Fi), the setup access point and web
