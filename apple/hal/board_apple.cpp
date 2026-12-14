@@ -446,6 +446,11 @@ bool bigLoginForm() { return true; }
 bool eink() { return false; }
 bool tallTouchBar() { return true; }
 bool homeStatus() { return true; }
+// iOS's status bar shows Wi-Fi, battery and the clock, and its zone applies.
+bool systemStatus() { return true; }
+// Compact is the grid's usual Large: the usual sizes are too small to read
+// on a phone.
+bool largerText() { return true; }
 
 // The system keeps the clock; there is no GPS or RTC to read.
 bool hasGps() { return false; }

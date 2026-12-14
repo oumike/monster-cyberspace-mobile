@@ -328,8 +328,15 @@ bool editsText(UIPress* p) {
   [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
 
+// iOS's status bar (clock, Wi-Fi, battery) stays, over the black strip
+// above the safe area; the panel's top bar leaves those out
+// (board::systemStatus).
 - (BOOL)prefersStatusBarHidden {
-  return YES;
+  return NO;
+}
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+  return UIStatusBarStyleLightContent;
 }
 
 - (BOOL)prefersHomeIndicatorAutoHidden {

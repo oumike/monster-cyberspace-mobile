@@ -103,8 +103,8 @@ targets:
           - "Resources/Info.plist"
           - "Resources/*.entitlements"
       # src/ as linux/CMakeLists.txt's APP_SOURCES: everything but the grid
-      # UI, the HALs, the ESP-only files that linux/replace and apple/net
-      # stand in for, main.cpp (apple/app), OTA and the Launcher check.
+      # UI, the HALs, the ESP-only files that linux/replace, apple/net and
+      # apple/sys stand in for, main.cpp (apple/app), OTA and the Launcher check.
       - path: monster-cyberspace/src
         group: monster-cyberspace
         includes: ["**/*.cpp"]
@@ -141,7 +141,6 @@ targets:
         includes:
           - "net/tls_alloc.cpp"
           - "net/wifi_mgr.cpp"
-          - "app/time_service.cpp"
           - "app/restart.cpp"
           - "store/nvs_migrate.cpp"
           - "store/mascot_store.cpp"
@@ -161,7 +160,8 @@ targets:
         UILaunchScreen:
           UIColorName: ""
         UIRequiresFullScreen: false
-        UIStatusBarHidden: true
+        UIStatusBarHidden: false
+        UIStatusBarStyle: UIStatusBarStyleLightContent
         UIApplicationSupportsIndirectInputEvents: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

@@ -19,6 +19,7 @@ What this repository adds, in `apple/`:
 | `apple/hal/audio_apple.mm` | Beeps through AVAudioEngine (the Ambient category, so the silent switch wins and the system volume sets how loud). |
 | `apple/net/https_client.mm`, `apple/net/sse_client.mm` | HTTPS and the live event streams on NSURLSession, in place of libcurl. |
 | `apple/app/boot.cpp` | The app's start-up, as `src/main.cpp`. |
+| `apple/sys/time_service.cpp` | The clock and time zone are the system's: no SNTP, and no saved zone. |
 | `apple/app/app.mm` | The UIKit app: window, frames, touches, keys, wheel and trackpad scrolling, keyboard and battery. |
 | `apple/Resources/PrivacyInfo.xcprivacy` | The privacy manifest the App Store asks for: no tracking, no data collected, file metadata read only inside the app's container. |
 
@@ -43,9 +44,15 @@ What this repository adds, in `apple/`:
   AutoFill (Passwords), 1Password, LastPass and the like fill both, and iOS
   may offer to save the password after you sign in.
 
-The system owns the screen and the sound: brightness, auto-lock and volume
-are iOS's (Control Center and the volume buttons), so Settings has no
-Brightness, Screen timeout or Volume, and the silent switch silences beeps.
+- **Text size:** each size is a step bigger than on the devices: Compact is
+  their Large, then Comfortable and Large above it.
+
+The system owns the screen, the sound and the status: brightness, auto-lock
+and volume are iOS's (Control Center and the volume buttons), so Settings has
+no Brightness, Screen timeout or Volume, and the silent switch silences beeps.
+iOS's status bar shows the clock, Wi-Fi and battery, so the app's top bar and
+Home leave them out (Home shows just the account), and the time zone is the
+one set on the phone (Settings has no Time zone).
 
 Not on this port: OTA updates (the App Store or a new build updates it),
 Wi-Fi management (the system owns Wi-Fi), the setup access point and web
