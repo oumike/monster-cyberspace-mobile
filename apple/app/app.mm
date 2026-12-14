@@ -110,7 +110,6 @@ bool editsText(UIPress* p) {
     self.alpha = 0.02;
     self.textColor = UIColor.clearColor;
     self.tintColor = UIColor.clearColor;
-    self.userInteractionEnabled = NO;
     self.autocorrectionType = UITextAutocorrectionTypeNo;
     self.spellCheckingType = UITextSpellCheckingTypeNo;
     self.smartQuotesType = UITextSmartQuotesTypeNo;
@@ -181,6 +180,12 @@ bool editsText(UIPress* p) {
   if (_sent.size() > same) applehal::typeBackspace(int(_sent.size() - same));
   if (now.size() > same) applehal::typeText(now.substr(same));
   _sent = now;
+}
+
+// Touches go to the panel. (With user interaction off instead, the field
+// can't become first responder.)
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent*)event {
+  return NO;
 }
 
 - (void)deleteBackward {
@@ -399,6 +404,10 @@ bool editsText(UIPress* p) {
 - (void)followLogin:(const applehal::TextWant&)want {
   if (want.login && (!_loginUp || want.loginSerial != _loginSeen)) {
     _loginSeen = want.loginSerial;
+    // The form opens without the keyboard, even when the tap that opened it
+    // asked for one: it comes up when a field is tapped.
+    _wantKeyboard = NO;
+    _askSeen = want.serial;
     const std::u32string email = applehal::loginEmail();
     [_loginUser seed:[[NSString alloc] initWithBytes:email.data()
                                               length:email.size() * sizeof(char32_t)

@@ -36,7 +36,9 @@ What this repository adds, in `apple/`:
 - **Files:** settings live in the app's Application Support folder. Backups go
   to the app's Documents folder, which the Files app (iOS) shows under
   "On My iPhone/iPad → Monster".
-- **Signing in:** the login form is drawn in big type, centred on the screen.
+- **Signing in:** signed out, the app opens on the login form (Back reaches
+  Setup, to restore a backup). The form is drawn in big type, centred above
+  the keyboard, which opens when you tap a field.
   Its email and password are real iOS username and password fields, so
   AutoFill (Passwords), 1Password, LastPass and the like fill both, and iOS
   may offer to save the password after you sign in.
