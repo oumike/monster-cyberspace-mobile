@@ -110,12 +110,8 @@ bool editsText(UIPress* p) {
     self.alpha = 0.02;
     self.textColor = UIColor.clearColor;
     self.tintColor = UIColor.clearColor;
-    self.autocorrectionType = UITextAutocorrectionTypeNo;
-    self.spellCheckingType = UITextSpellCheckingTypeNo;
-    self.smartQuotesType = UITextSmartQuotesTypeNo;
-    self.smartDashesType = UITextSmartDashesTypeNo;
     self.smartInsertDeleteType = UITextSmartInsertDeleteTypeNo;
-    self.inlinePredictionType = UITextInlinePredictionTypeNo;
+    [self setAssists:NO];
     self.returnKeyType = UIReturnKeyDefault;
     self.delegate = self;
     _field = -1;
@@ -149,8 +145,22 @@ bool editsText(UIPress* p) {
   if (_field >= 0 && !self.markedTextRange && utf32(self.text) != _sent) [self changed];
 }
 
+// iOS's own typing help: autocorrection, the spell-check underline, the
+// QuickType suggestions over the keyboard, inline predictions and smart
+// punctuation. For text, not for an email or a password. (The UI's own
+// spell check is compiled out: RC_FEAT_SPELL=0.)
+- (void)setAssists:(BOOL)on {
+  self.autocorrectionType = on ? UITextAutocorrectionTypeYes : UITextAutocorrectionTypeNo;
+  self.spellCheckingType = on ? UITextSpellCheckingTypeYes : UITextSpellCheckingTypeNo;
+  self.smartQuotesType = on ? UITextSmartQuotesTypeYes : UITextSmartQuotesTypeNo;
+  self.smartDashesType = on ? UITextSmartDashesTypeYes : UITextSmartDashesTypeNo;
+  if (@available(iOS 17.0, macCatalyst 17.0, *))
+    self.inlinePredictionType = on ? UITextInlinePredictionTypeYes : UITextInlinePredictionTypeNo;
+}
+
 - (void)setKind:(rc::TextKind)kind {
   const bool secret = kind == rc::TextKind::Password;
+  [self setAssists:kind == rc::TextKind::Text];
   self.secureTextEntry = secret;
   self.textContentType = kind == rc::TextKind::Username ? UITextContentTypeUsername
                          : secret                       ? UITextContentTypePassword
@@ -479,6 +489,9 @@ bool editsText(UIPress* p) {
   _touch = touches.anyObject;
   int x, y;
   [self pointOf:_touch x:&x y:&y];
+  // A tap may move the panel's cursor or send: what the text field holds no
+  // longer matches, and an autocorrection must not reach back into it.
+  [_proxy clear];
   applehal::touchDown(x, y);
 }
 

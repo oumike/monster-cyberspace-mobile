@@ -30,6 +30,10 @@ What this repository adds, in `apple/`:
 - **Keyboard:** with a hardware keyboard (iPad, Mac) it behaves as the
   CardputerZero: arrows, Enter, Esc or Backspace for Back, Tab, F-keys (F10 is
   help). Command shortcuts stay the system's.
+- **Typing:** text goes through iOS's own text input, with autocorrection,
+  spell checking, QuickType suggestions, predictions and smart punctuation as
+  set in iOS Settings → General → Keyboard (not for email or password fields).
+  Monster's own spell check is left out (`RC_FEAT_SPELL=0`).
 - **Mouse and trackpad:** click is a tap, right-click opens Options, the wheel
   scrolls.
 - **Zoom:** Settings → Zoom picks Auto (a panel of about 480×270 or more,

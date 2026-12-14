@@ -33,6 +33,7 @@ settings:
       - RC_FEAT_OTA=0
       - RC_FEAT_WIFI_MGMT=0
       - RC_FEAT_WEB_CONFIG=0
+      - RC_FEAT_SPELL=0
       - BOARD_APPLE=1
       - $(inherited)
     HEADER_SEARCH_PATHS:
@@ -66,6 +67,7 @@ settings:
         - RC_FEAT_OTA=0
         - RC_FEAT_WIFI_MGMT=0
         - RC_FEAT_WEB_CONFIG=0
+        - RC_FEAT_SPELL=0
         - BOARD_APPLE=1
         - RC_FAKE_API=1
         - $(inherited)
