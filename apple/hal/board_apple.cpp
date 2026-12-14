@@ -19,11 +19,14 @@
 #include <memory>
 #include <mutex>
 
+#include "app/app_state.h"
 #include "apple_hal.h"
 #include "hal/board.h"
 #include "input/keymap_cardputer_zero.h"
+#include "screens/router.h"
 #include "ui/volume.h"
 #include "ui/window_fit.h"
+#include "util/utf8.h"
 
 namespace {
 
@@ -124,6 +127,10 @@ std::atomic<bool> charging{false};
 std::atomic<void (*)(int)> hapticHandler{nullptr};
 std::atomic<rc::TextKind> fieldKind{rc::TextKind::None};
 std::atomic<uint64_t> keyboardAsk{0};  // the serial << 1 | show
+std::atomic<bool> loginUp{false};
+std::atomic<uint32_t> loginSerial{0};
+std::mutex loginMu;
+std::u32string loginEmailText;  // loginMu
 
 void pushAction(const rc::KeyEvent& e) {
   if (actionQueue.size() < 512) actionQueue.push_back(e);
@@ -210,9 +217,28 @@ void typeEnter() {
   pushAction(rc::KeyEvent{rc::Action::Select});
 }
 
+void fillField(uint8_t field, const std::u32string& text) {
+  std::lock_guard<std::mutex> lock(keyMu);
+  rc::KeyEvent focus{rc::Action::Focus};
+  focus.target = field;
+  focus.index = 0;
+  pushAction(focus);
+  pushAction(rc::KeyEvent{rc::Action::ClearLine});
+  for (const char32_t c : text) {
+    rc::KeyEvent e{rc::Action::Char};
+    e.ch = c;
+    pushAction(e);
+  }
+}
+
 TextWant textWant() {
   const uint64_t ask = keyboardAsk;
-  return TextWant{fieldKind, (ask & 1) != 0, uint32_t(ask >> 1)};
+  return TextWant{fieldKind, (ask & 1) != 0, uint32_t(ask >> 1), loginUp, loginSerial};
+}
+
+std::u32string loginEmail() {
+  std::lock_guard<std::mutex> lock(loginMu);
+  return loginEmailText;
 }
 
 bool takeFrame(Frame& out) {
@@ -402,8 +428,21 @@ void showSystemKeyboard(bool on) {
   const uint64_t ask = keyboardAsk;
   keyboardAsk = (((ask >> 1) + 1) << 1) | (on ? 1 : 0);
 }
-void textField(rc::TextKind kind) { fieldKind = kind; }
+// UI thread. Also notes the login form opening, with the email it opens
+// with, so the app's username and password fields can start out as the
+// form's (password managers fill both at once).
+void textField(rc::TextKind kind) {
+  fieldKind = kind;
+  const bool login = rc::router::current() == rc::router::Id::LoginForm;
+  if (login && !loginUp) {
+    std::lock_guard<std::mutex> lock(loginMu);
+    loginEmailText = rc::utf8ToU32(rc::app().cfg.email);
+    ++loginSerial;
+  }
+  loginUp = login;
+}
 bool systemScreen() { return true; }
+bool bigLoginForm() { return true; }
 bool eink() { return false; }
 bool tallTouchBar() { return true; }
 bool homeStatus() { return true; }

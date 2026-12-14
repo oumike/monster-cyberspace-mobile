@@ -32,7 +32,7 @@ settings:
       - LV_CONF_INCLUDE_SIMPLE
       - RC_FEAT_OTA=0
       - RC_FEAT_WIFI_MGMT=0
-      - RC_WEB_OPT_IN=1
+      - RC_FEAT_WEB_CONFIG=0
       - BOARD_APPLE=1
       - $(inherited)
     HEADER_SEARCH_PATHS:
@@ -65,7 +65,7 @@ settings:
         - LV_CONF_INCLUDE_SIMPLE
         - RC_FEAT_OTA=0
         - RC_FEAT_WIFI_MGMT=0
-        - RC_WEB_OPT_IN=1
+        - RC_FEAT_WEB_CONFIG=0
         - BOARD_APPLE=1
         - RC_FAKE_API=1
         - $(inherited)
@@ -158,7 +158,6 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
-        NSLocalNetworkUsageDescription: Web config serves its settings page to your browser on port 8765.
         UILaunchScreen:
           UIColorName: ""
         UIRequiresFullScreen: false

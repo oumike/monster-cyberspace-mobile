@@ -55,13 +55,21 @@ bool isMac() {
 @class MonsterViewController;
 
 // A near invisible text field that is first responder while the UI wants
-// text, so the system's keyboard, dictation, paste and password managers
-// (which go by textContentType) type into the panel. What it gains or
-// loses becomes Char and Backspace events; keys that edit nothing (arrows,
-// Esc, Tab, Return from a keyboard) go to the panel's own key path.
+// text, so the system's keyboard, dictation and paste type into the panel.
+// What it gains or loses becomes Char and Backspace events; keys that edit
+// nothing (arrows, Esc, Tab, Return from a keyboard) go to the panel's own
+// key path.
+//
+// The login form has a pair of them, a username and a password field, both
+// in the view while the form is up, as a login form in any other app: so
+// AutoFill, 1Password, LastPass and the like see a login form and fill both
+// at once. These mirror their panel field: their whole text replaces it.
 @interface MonsterTextProxy : UITextField <UITextFieldDelegate>
 @property(nonatomic, weak) MonsterViewController* owner;
+- (instancetype)initForLoginField:(int)field;
 - (void)clear;
+- (void)seed:(NSString*)text;
+- (void)sync;
 @end
 
 @interface MonsterViewController : UIViewController <UIContextMenuInteractionDelegate>
@@ -94,6 +102,7 @@ bool editsText(UIPress* p) {
 
 @implementation MonsterTextProxy {
   std::u32string _sent;  // what the panel has from this field
+  int _field;            // the login form's field (0 email, 1 password), or -1
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -110,9 +119,35 @@ bool editsText(UIPress* p) {
     self.inlinePredictionType = UITextInlinePredictionTypeNo;
     self.returnKeyType = UIReturnKeyDefault;
     self.delegate = self;
+    _field = -1;
     [self addTarget:self action:@selector(changed) forControlEvents:UIControlEventEditingChanged];
   }
   return self;
+}
+
+- (instancetype)initForLoginField:(int)field {
+  if ((self = [self initWithFrame:CGRectMake(0, 0, 1, 1)])) {
+    _field = field;
+    const bool secret = field == 1;
+    self.secureTextEntry = secret;
+    self.textContentType = secret ? UITextContentTypePassword : UITextContentTypeUsername;
+    self.keyboardType = secret ? UIKeyboardTypeDefault : UIKeyboardTypeEmailAddress;
+    self.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    self.returnKeyType = secret ? UIReturnKeyGo : UIReturnKeyNext;
+  }
+  return self;
+}
+
+// A login field starts as its panel field.
+- (void)seed:(NSString*)text {
+  self.text = text;
+  _sent = utf32(text);
+}
+
+// A login field's text, filled while it wasn't first responder, sends no
+// editing event: the app checks each frame.
+- (void)sync {
+  if (_field >= 0 && !self.markedTextRange && utf32(self.text) != _sent) [self changed];
 }
 
 - (void)setKind:(rc::TextKind)kind {
@@ -136,6 +171,11 @@ bool editsText(UIPress* p) {
 - (void)changed {
   if (self.markedTextRange) return;  // still composing
   const std::u32string now = utf32(self.text);
+  if (_field >= 0) {
+    if (now != _sent) applehal::fillField(uint8_t(_field), now);
+    _sent = now;
+    return;
+  }
   size_t same = 0;
   while (same < now.size() && same < _sent.size() && now[same] == _sent[same]) ++same;
   if (_sent.size() > same) applehal::typeBackspace(int(_sent.size() - same));
@@ -144,7 +184,7 @@ bool editsText(UIPress* p) {
 }
 
 - (void)deleteBackward {
-  if (self.text.length == 0) {
+  if (self.text.length == 0 && _field < 0) {
     applehal::typeBackspace(1);
     return;
   }
@@ -152,13 +192,17 @@ bool editsText(UIPress* p) {
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField*)field {
-  [self clear];
+  if (_field < 0) [self clear];
   applehal::typeEnter();
   return NO;
 }
 
 - (void)textFieldDidEndEditing:(UITextField*)field {
-  [self.owner typingEnded];
+  // Moving between the login fields hands first responder on: not an end.
+  __weak MonsterViewController* owner = self.owner;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [owner typingEnded];
+  });
 }
 
 // Split: the field keeps what edits text, the panel gets the rest.
@@ -175,7 +219,7 @@ bool editsText(UIPress* p) {
   }
   if (panel.count) {
     // The panel's cursor may move: what this field holds no longer matches.
-    if (down) [self clear];
+    if (down && _field < 0) [self clear];
     [self.owner sendPresses:panel down:down event:event];
   }
 }
@@ -206,6 +250,10 @@ bool editsText(UIPress* p) {
   UITouch* _touch;  // the one finger the panel follows
   CGFloat _scrollRest;  // scroll points not yet a whole line
   MonsterTextProxy* _proxy;
+  MonsterTextProxy* _loginUser;  // the login form's pair, in the view while it's up
+  MonsterTextProxy* _loginPass;
+  BOOL _loginUp;
+  uint32_t _loginSeen;
   UIView* _aboveKeyboard;  // follows the keyboard's top
   rc::TextKind _kind;
   uint32_t _askSeen;  // the UI's last keyboard request seen
@@ -230,6 +278,9 @@ bool editsText(UIPress* p) {
   _proxy.owner = self;
   [_proxy setKind:rc::TextKind::None];
   [self.view addSubview:_proxy];
+  _loginUser = [[MonsterTextProxy alloc] initForLoginField:0];
+  _loginPass = [[MonsterTextProxy alloc] initForLoginField:1];
+  for (MonsterTextProxy* p in @[ _loginUser, _loginPass ]) p.owner = self;
   _aboveKeyboard = [UIView new];
   _aboveKeyboard.hidden = YES;
   _aboveKeyboard.translatesAutoresizingMaskIntoConstraints = NO;
@@ -298,6 +349,8 @@ bool editsText(UIPress* p) {
     _area.size.height = keyboardTop - _area.origin.y;
   }
   _proxy.frame = CGRectMake(_area.origin.x, _area.origin.y, 1, 1);
+  _loginUser.frame = CGRectMake(_area.origin.x, _area.origin.y, 1, 1);
+  _loginPass.frame = CGRectMake(_area.origin.x + 1, _area.origin.y, 1, 1);
   _scale = self.view.window.screen.scale ?: self.traitCollection.displayScale ?: 1;
   applehal::setDrawable(int(_area.size.width * _scale), int(_area.size.height * _scale), float(_scale));
   if (!_booted && _area.size.width > 0 && _area.size.height > 0) {
@@ -315,22 +368,59 @@ bool editsText(UIPress* p) {
     _askSeen = want.serial;
     _wantKeyboard = want.show;
   }
+  [self followLogin:want];
+  const rc::TextKind before = _kind;
   if (want.kind != _kind) {
     _kind = want.kind;
     [_proxy setKind:_kind];
   }
+  // Signing in empties the form's password.
+  if (_loginUp && before == rc::TextKind::Password && _kind == rc::TextKind::None) [_loginPass seed:@""];
+  MonsterTextProxy* target = _kind == rc::TextKind::Username && _loginUp   ? _loginUser
+                             : _kind == rc::TextKind::Password && _loginUp ? _loginPass
+                                                                           : _proxy;
   const BOOL focus = _kind != rc::TextKind::None && (_wantKeyboard || _hardwareKeyboard);
-  if (focus && !_proxy.isFirstResponder) {
-    [_proxy clear];
-    [_proxy becomeFirstResponder];
-  } else if (!focus && _proxy.isFirstResponder) {
-    [_proxy resignFirstResponder];
+  if (focus && !target.isFirstResponder) {
+    if (target == _proxy) [_proxy clear];
+    [target becomeFirstResponder];
+  } else if (!focus) {
+    for (MonsterTextProxy* p in @[ _proxy, _loginUser, _loginPass ])
+      if (p.isFirstResponder) [p resignFirstResponder];
+  }
+  if (_loginUp) {
+    [_loginUser sync];
+    [_loginPass sync];
   }
 }
 
+// The login form's pair: in the view, as the form, while it is up; out of
+// it, and empty, once it closes (a password manager may then offer to save
+// what was typed).
+- (void)followLogin:(const applehal::TextWant&)want {
+  if (want.login && (!_loginUp || want.loginSerial != _loginSeen)) {
+    _loginSeen = want.loginSerial;
+    const std::u32string email = applehal::loginEmail();
+    [_loginUser seed:[[NSString alloc] initWithBytes:email.data()
+                                              length:email.size() * sizeof(char32_t)
+                                            encoding:NSUTF32LittleEndianStringEncoding]];
+    [_loginPass seed:@""];
+    if (!_loginUser.superview) [self.view addSubview:_loginUser];
+    if (!_loginPass.superview) [self.view addSubview:_loginPass];
+  } else if (!want.login && _loginUp) {
+    [_loginUser removeFromSuperview];
+    [_loginPass removeFromSuperview];
+    [_loginUser seed:@""];
+    [_loginPass seed:@""];
+  }
+  _loginUp = want.login;
+}
+
 // The field lost focus, by the UI's wish or because its keyboard was
-// closed: the UI asks again when the user taps a field.
+// closed: the UI asks again when the user taps a field. Moving between the
+// login form's fields is not an end.
 - (void)typingEnded {
+  for (MonsterTextProxy* p in @[ _proxy, _loginUser, _loginPass ])
+    if (p.isFirstResponder) return;
   _wantKeyboard = NO;
   [_proxy clear];
   [self becomeFirstResponder];

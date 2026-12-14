@@ -42,6 +42,9 @@ void setHapticHandler(void (*buzz)(int ms));
 void typeText(const std::u32string& text);
 void typeBackspace(int count);
 void typeEnter();
+// A password manager's fill (or typing) into the login form's field `field`
+// (0 email, 1 password): the field's whole text becomes `text`.
+void fillField(uint8_t field, const std::u32string& text);
 
 // ---- HAL -> main thread ----
 
@@ -63,8 +66,12 @@ struct TextWant {
   rc::TextKind kind = rc::TextKind::None;
   bool show = false;
   uint32_t serial = 0;
+  bool login = false;       // the login form is up
+  uint32_t loginSerial = 0;  // counts the times it opened
 };
 TextWant textWant();
+// The email the login form opened with (its loginSerial's).
+std::u32string loginEmail();
 
 // Starts the app (src/main.cpp's steps) once the first drawable size is
 // known. Main thread, once.

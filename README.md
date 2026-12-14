@@ -6,7 +6,7 @@
 handheld [cyberspace.online](https://cyberspace.online) client, as one app for
 iPhone, iPad and the Mac (Mac Catalyst). It is the same app with the same
 interface: the shared code (`lib/core`, the LVGL UI in `lib/lvui`, the screens,
-workers, stores and web config in `src/`) is compiled unchanged from the
+workers and stores in `src/`) is compiled unchanged from the
 `monster-cyberspace` submodule, the way its Linux port does for the
 CardputerZero and its desktop simulator.
 
@@ -36,15 +36,18 @@ What this repository adds, in `apple/`:
 - **Files:** settings live in the app's Application Support folder. Backups go
   to the app's Documents folder, which the Files app (iOS) shows under
   "On My iPhone/iPad → Monster".
-- **Web config** is an opt-in on port 8765 with a page password, as on Linux.
-  iOS asks for Local Network access the first time.
+- **Signing in:** the login form is drawn in big type, centred on the screen.
+  Its email and password are real iOS username and password fields, so
+  AutoFill (Passwords), 1Password, LastPass and the like fill both, and iOS
+  may offer to save the password after you sign in.
 
 The system owns the screen and the sound: brightness, auto-lock and volume
 are iOS's (Control Center and the volume buttons), so Settings has no
 Brightness, Screen timeout or Volume, and the silent switch silences beeps.
 
 Not on this port: OTA updates (the App Store or a new build updates it),
-Wi-Fi management (the system owns Wi-Fi) and the setup access point.
+Wi-Fi management (the system owns Wi-Fi), the setup access point and web
+config (settings are on the device).
 Restoring a backup or a factory reset closes the app; open it again.
 
 ## Building
