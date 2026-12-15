@@ -14,9 +14,9 @@ What this repository adds, in `apple/`:
 
 | Path | What |
 | --- | --- |
-| `apple/hal/board_apple.cpp` | The board (`src/hal/board.h`): the panel fills the window's safe area at a whole-number zoom, touch, hardware keys, battery, beep and haptics. |
+| `apple/hal/board_apple.cpp` | The board (`src/hal/board.h`): the panel fills the window's safe area at a whole-number zoom, touch, hardware keys, battery and haptics. |
 | `apple/hal/apple_keys.*` | Hardware keyboard keys (USB HID usages) as the CardputerZero's key codes; Option is Fn, right Option is Compose. |
-| `apple/hal/audio_apple.mm` | Beeps through AVAudioEngine (the Ambient category, so the silent switch wins and the system volume sets how loud). |
+| `apple/hal/dispatch_apple.mm` | The hop to the main thread for haptics. |
 | `apple/net/https_client.mm`, `apple/net/sse_client.mm` | HTTPS and the live event streams on NSURLSession, in place of libcurl. |
 | `apple/app/boot.cpp` | The app's start-up, as `src/main.cpp`. |
 | `apple/sys/time_service.cpp` | The clock and time zone are the system's: no SNTP, and no saved zone. |
@@ -41,19 +41,19 @@ What this repository adds, in `apple/`:
   scrolls.
 - **Zoom:** Settings → Zoom picks Auto (a panel of about 480×270 or more,
   1–3 points per pixel) or 1x–3x points per pixel.
-- **Files:** settings live in the app's Application Support folder. Backups go
-  to the app's Documents folder, which the Files app (iOS) shows under
-  "On My iPhone/iPad → Monster".
+- **Files:** settings live in the app's Application Support folder. There is
+  no SD card, so Settings has no Back up or Restore.
 - **Signing in:** signed out, the app opens on the login form (Back reaches
-  Setup, to restore a backup). The form is drawn in big type, centred above
+  Setup). The form is drawn in big type, centred above
   the keyboard, which opens when you tap a field.
   Its email and password are real iOS username and password fields, so
   AutoFill (Passwords), 1Password, LastPass and the like fill both, and iOS
   may offer to save the password after you sign in.
 - **Notifications:** after you sign in the app asks to send notifications.
   While it is out of sight, mentions, C-Mail and feed alerts arrive as iOS
-  notifications (in the app they stay its own banner and beep). They are
-  local: when iOS lets the app refresh in the background it checks for new
+  notifications. In the app they show its own banner and play the iOS
+  notification sound, so Settings has no Sound: iOS Settings → Notifications
+  → Monster sets it. Tap and Alert vibrate use the system's haptics. They are local: when iOS lets the app refresh in the background it checks for new
   ones, so they come when iOS allows, not instantly. Signing out clears them;
   iOS Settings → Notifications → Monster turns them off.
 - **Home:** each unread message under the menu wraps over up to four lines,
@@ -64,7 +64,7 @@ What this repository adds, in `apple/`:
 
 The system owns the screen, the sound and the status: brightness, auto-lock
 and volume are iOS's (Control Center and the volume buttons), so Settings has
-no Brightness, Screen timeout or Volume, and the silent switch silences beeps.
+no Brightness, Screen timeout or Volume, and the silent switch silences alerts.
 iOS's status bar shows the clock, Wi-Fi and battery, so the app's top bar,
 Home and Settings leave them out (Settings has no Wi-Fi), and the time zone
 is the one set on the phone (Settings has no Time zone).

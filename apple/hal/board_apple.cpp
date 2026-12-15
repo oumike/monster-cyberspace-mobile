@@ -24,7 +24,6 @@
 #include "hal/board.h"
 #include "input/keymap_cardputer_zero.h"
 #include "screens/router.h"
-#include "ui/volume.h"
 #include "ui/window_fit.h"
 #include "util/utf8.h"
 
@@ -156,10 +155,8 @@ rc::KeyEvent selectionEvent(size_t anchor, size_t cursor) {
 
 }  // namespace
 
-// The sound, in audio_apple.mm.
 namespace applehal {
-void playTone(int freqHz, int ms, uint8_t volumePct);
-// Runs fn(arg) on the main thread, asynchronously (app/dispatch.mm).
+// Runs fn(arg) on the main thread, asynchronously (dispatch_apple.mm).
 void onMain(void (*fn)(int), int arg);
 }  // namespace applehal
 
@@ -412,10 +409,11 @@ bool pollKey(rc::KeyEvent& out) {
 int batteryPercent() { return batteryPct; }
 bool externalPower() { return charging; }
 
-// The system's volume buttons and silent switch set how loud a beep is, so
-// there is no Volume setting here (hasVolume stays the default false).
-bool hasSound() { return true; }
-void beep(int freqHz, int ms) { applehal::playTone(freqHz, ms, rc::kVolumeDefault); }
+// Alerts sound as iOS notifications (notify.mm), with the sound and volume
+// set in iOS Settings, so the app plays no tones of its own and Settings has
+// no Sound or Volume.
+bool hasSound() { return false; }
+void beep(int, int) {}
 
 bool hasHaptic() { return hapticHandler.load() != nullptr; }
 void haptic(int ms) {
@@ -533,21 +531,10 @@ size_t gpsRead(uint8_t*, size_t) { return 0; }
 bool rtcRead(int64_t&) { return false; }
 bool rtcWrite(int64_t) { return false; }
 
-// Backups go in the app's Documents folder (MONSTER_DATA_DIR, set at boot),
-// which the Files app shows.
-bool hasSdSlot() { return true; }
-
-fs::FS* sdMount() {
-  static std::unique_ptr<fs::FS> dir;
-  const std::string root = compat::dataDir();
-  if (!compat::makeDirs(root)) return nullptr;
-  if (!dir || dir->root() != root) dir = std::make_unique<fs::FS>(root, "/monster-cyberspace");
-  return dir.get();
-}
-
+// No SD card, so no Back up or Restore in Settings or Setup.
+bool hasSdSlot() { return false; }
+fs::FS* sdMount() { return nullptr; }
 void sdUnmount() {}
-
-const char* backupPlaceName() { return "Files app"; }
 
 }  // namespace board
 

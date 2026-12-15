@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // iOS's own notifications for Monster's alerts (board::alert), and the
 // background refresh that looks for new ones while the app is out of sight.
-// In front, the app's banners, beeps and buzzes show an alert as on any
-// board; out of sight, each alert is posted once as a notification. iOS
-// decides how often a refresh runs (rarely more than every 15 minutes).
+// Each alert is posted once as a notification. In front the app shows its own
+// banner, so the notification only plays its sound and is then taken back out
+// of Notification Center; out of sight it shows in full. iOS decides how often
+// a refresh runs (rarely more than every 15 minutes).
 #import <BackgroundTasks/BackgroundTasks.h>
 #import <UIKit/UIKit.h>
 #import <UserNotifications/UserNotifications.h>
@@ -17,6 +18,22 @@
 
 #include "apple_hal.h"
 #include "hal/board.h"
+
+// Presents notifications that arrive while the app is in front.
+@interface MonsterNotifyPresenter : NSObject <UNUserNotificationCenterDelegate>
+@end
+
+@implementation MonsterNotifyPresenter
+- (void)userNotificationCenter:(UNUserNotificationCenter*)center
+       willPresentNotification:(UNNotification*)notification
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions))handler {
+  handler(UNNotificationPresentationOptionSound);
+  NSString* ident = notification.request.identifier;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    [center removeDeliveredNotificationsWithIdentifiers:@[ ident ]];
+  });
+}
+@end
 
 namespace {
 
@@ -67,6 +84,8 @@ bool firstTime(const std::string& key, NSString** idOut) {
 }
 
 void askPermission() {
+  static MonsterNotifyPresenter* presenter = [MonsterNotifyPresenter new];
+  UNUserNotificationCenter.currentNotificationCenter.delegate = presenter;
   [UNUserNotificationCenter.currentNotificationCenter
       requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound
                     completionHandler:^(BOOL, NSError*){
@@ -161,7 +180,7 @@ namespace board {
 void alert(const char* kind, const std::string& text, int64_t at) {
   NSString* ident = nil;
   const bool fresh = firstTime(std::string(kind) + '\x1f' + text + '\x1f' + std::to_string(at), &ident);
-  if (!fresh || appActive) return;
+  if (!fresh) return;
   // "C-Mail from @name: preview" → title "C-Mail from @name", body the rest.
   NSString* all = utf8(text);
   NSRange colon = [all rangeOfString:@": "];

@@ -22,23 +22,22 @@ namespace {
 
 applehal::AppleKeys appleKeys;  // main thread
 
-// Settings in Application Support, backups in Documents (the Files app
-// shows it): linux/compat reads both from the environment.
+// Settings in Application Support: linux/compat reads it from the environment.
 void setDataDirs() {
   NSFileManager* fm = NSFileManager.defaultManager;
   NSURL* support = [[fm URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask] firstObject];
-  NSURL* docs = [[fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
   NSURL* config = [support URLByAppendingPathComponent:@"monster-cyberspace" isDirectory:YES];
   [fm createDirectoryAtURL:config withIntermediateDirectories:YES attributes:nil error:nil];
-  [fm createDirectoryAtURL:docs withIntermediateDirectories:YES attributes:nil error:nil];
   setenv("MONSTER_CONFIG_DIR", config.path.fileSystemRepresentation, 1);
-  setenv("MONSTER_DATA_DIR", docs.path.fileSystemRepresentation, 1);
 }
 
+// The system's haptics: a light tap for a touch, the notification pattern
+// for an alert (Alert vibrate). Both follow iOS's System Haptics setting.
 void buzz(int ms) {
-  static UIImpactFeedbackGenerator* light = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-  static UIImpactFeedbackGenerator* heavy = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleHeavy];
-  [(ms >= 60 ? heavy : light) impactOccurred];
+  static UIImpactFeedbackGenerator* tap = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+  static UINotificationFeedbackGenerator* alert = [UINotificationFeedbackGenerator new];
+  if (ms >= 60) [alert notificationOccurred:UINotificationFeedbackTypeSuccess];
+  else [tap impactOccurred];
 }
 
 bool isMac() {

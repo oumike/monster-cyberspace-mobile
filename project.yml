@@ -91,7 +91,6 @@ targets:
     platform: iOS
     dependencies:
       - target: lvgl
-      - sdk: AVFoundation.framework
       - sdk: CoreGraphics.framework
       - sdk: GameController.framework
       - sdk: QuartzCore.framework
@@ -159,8 +158,6 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.social-networking
         ITSAppUsesNonExemptEncryption: false
-        UIFileSharingEnabled: true
-        LSSupportsOpeningDocumentsInPlace: true
         UILaunchScreen:
           UIColorName: ""
         UIRequiresFullScreen: false
