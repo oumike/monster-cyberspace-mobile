@@ -919,6 +919,15 @@ bool editsText(UIPress* p) {
 - (void)sceneWillResignActive:(UIScene*)scene {
   auto* vc = (MonsterViewController*)self.window.rootViewController;
   [vc releaseAllKeys];
+  applehal::setAppActive(false);
+}
+
+- (void)sceneDidBecomeActive:(UIScene*)scene {
+  applehal::setAppActive(true);
+}
+
+- (void)sceneDidEnterBackground:(UIScene*)scene {
+  applehal::scheduleRefresh();
 }
 
 @end
@@ -930,6 +939,9 @@ bool editsText(UIPress* p) {
 
 - (BOOL)application:(UIApplication*)application didFinishLaunchingWithOptions:(NSDictionary*)launchOptions {
   setDataDirs();
+  // A background refresh can launch the app out of sight.
+  applehal::setAppActive(application.applicationState != UIApplicationStateBackground);
+  applehal::registerRefresh();
   return YES;
 }
 

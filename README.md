@@ -50,7 +50,12 @@ What this repository adds, in `apple/`:
   Its email and password are real iOS username and password fields, so
   AutoFill (Passwords), 1Password, LastPass and the like fill both, and iOS
   may offer to save the password after you sign in.
-
+- **Notifications:** after you sign in the app asks to send notifications.
+  While it is out of sight, mentions, C-Mail and feed alerts arrive as iOS
+  notifications (in the app they stay its own banner and beep). They are
+  local: when iOS lets the app refresh in the background it checks for new
+  ones, so they come when iOS allows, not instantly. Signing out clears them;
+  iOS Settings → Notifications → Monster turns them off.
 - **Text size:** Settings → Text size lists the sizes; each is a step bigger
   than on the devices: Compact is their Large, then Comfortable and Large
   above it.

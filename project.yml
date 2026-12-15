@@ -96,6 +96,8 @@ targets:
       - sdk: GameController.framework
       - sdk: QuartzCore.framework
       - sdk: UIKit.framework
+      - sdk: UserNotifications.framework
+      - sdk: BackgroundTasks.framework
       - sdk: IOKit.framework
         platformFilter: maccatalyst
     sources:
@@ -165,6 +167,12 @@ targets:
         UIStatusBarHidden: false
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UIApplicationSupportsIndirectInputEvents: true
+        # Background refresh (apple/app/notify.mm) looks for mentions and
+        # C-Mail now and then while the app is out of sight.
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.oumike.monster-cyberspace-mobile.refresh
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:

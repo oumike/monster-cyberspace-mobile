@@ -91,7 +91,16 @@ struct TextState {
 TextState textState();
 
 // Starts the app (src/main.cpp's steps) once the first drawable size is
-// known. Main thread, once.
+// known. Main thread, once. booted: it has.
 void boot();
+bool booted();
+
+// Notifications (apple/app/notify.mm). setAppActive: the app is in front, so
+// its own banners show alerts and iOS's don't. registerRefresh: at launch,
+// the background refresh's handler; scheduleRefresh: asks iOS for the next
+// one, when the app leaves the screen. Main thread.
+void setAppActive(bool active);
+void registerRefresh();
+void scheduleRefresh();
 
 }  // namespace applehal

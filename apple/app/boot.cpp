@@ -26,9 +26,14 @@ using namespace rc;
 
 namespace applehal {
 
+namespace {
+std::atomic<bool> started{false};
+}
+
+bool booted() { return started.load(); }
+
 void boot() {
-  static std::atomic<bool> booted{false};
-  if (booted.exchange(true)) return;
+  if (started.exchange(true)) return;
   Serial.begin(115200);
   Serial.printf("[boot] Monster for Cyberspace %s on %s\n", RC_VERSION, board::name());
   board::begin();
