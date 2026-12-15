@@ -501,6 +501,8 @@ bool systemStatus() { return true; }
 // Compact is the grid's usual Large: the usual sizes are too small to read
 // on a phone.
 bool largerText() { return true; }
+// Home has room under its buttons: each unread item shows up to four lines.
+int homeUnreadLines() { return 4; }
 bool postButton() { return true; }
 // The field is iOS's to edit: the cursor drag, selection, cut, copy and paste
 // (app.mm's text mirror).

@@ -56,6 +56,8 @@ What this repository adds, in `apple/`:
   local: when iOS lets the app refresh in the background it checks for new
   ones, so they come when iOS allows, not instantly. Signing out clears them;
   iOS Settings → Notifications → Monster turns them off.
+- **Home:** each unread message under the menu wraps over up to four lines,
+  with a thin rule between messages.
 - **Text size:** Settings → Text size lists the sizes; each is a step bigger
   than on the devices: Compact is their Large, then Comfortable and Large
   above it.
