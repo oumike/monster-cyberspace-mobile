@@ -158,6 +158,8 @@ rc::KeyEvent selectionEvent(size_t anchor, size_t cursor) {
 namespace applehal {
 // Runs fn(arg) on the main thread, asynchronously (dispatch_apple.mm).
 void onMain(void (*fn)(int), int arg);
+// Opens url in the system's browser, from the main thread (dispatch_apple.mm).
+void openUrl(const char* url);
 }  // namespace applehal
 
 namespace applehal {
@@ -491,6 +493,9 @@ void textField(rc::TextKind kind) {
 }
 bool systemScreen() { return true; }
 bool bigLoginForm() { return true; }
+int roomInputRows() { return 2; }
+bool canOpenUrl() { return true; }
+void openUrl(const char* url) { applehal::openUrl(url); }
 bool eink() { return false; }
 bool tallTouchBar() { return true; }
 bool homeStatus() { return true; }
