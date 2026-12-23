@@ -92,7 +92,6 @@ void askPermission() {
                     }];
 }
 
-#if !TARGET_OS_MACCATALYST
 // Starts the app for a refresh that launched it out of sight, sized to the
 // screen until the window lays it out.
 void bootForRefresh() {
@@ -143,7 +142,6 @@ void runRefresh(BGAppRefreshTask* task) {
     }
   });
 }
-#endif
 
 }  // namespace
 
@@ -155,22 +153,18 @@ void setAppActive(bool active) {
 }
 
 void registerRefresh() {
-#if !TARGET_OS_MACCATALYST
   [BGTaskScheduler.sharedScheduler registerForTaskWithIdentifier:kRefreshId
                                                        usingQueue:nil
                                                     launchHandler:^(BGTask* task) {
                                                       runRefresh((BGAppRefreshTask*)task);
                                                     }];
-#endif
 }
 
 void scheduleRefresh() {
-#if !TARGET_OS_MACCATALYST
   if (!signedIn) return;
   BGAppRefreshTaskRequest* r = [[BGAppRefreshTaskRequest alloc] initWithIdentifier:kRefreshId];
   r.earliestBeginDate = [NSDate dateWithTimeIntervalSinceNow:kRefreshEvery];
   [BGTaskScheduler.sharedScheduler submitTaskRequest:r error:nil];
-#endif
 }
 
 }  // namespace applehal
@@ -208,9 +202,7 @@ void accountChanged(bool in) {
   UNUserNotificationCenter* n = UNUserNotificationCenter.currentNotificationCenter;
   [n removeAllDeliveredNotifications];
   [n removeAllPendingNotificationRequests];
-#if !TARGET_OS_MACCATALYST
   [BGTaskScheduler.sharedScheduler cancelTaskRequestWithIdentifier:kRefreshId];
-#endif
 }
 
 bool checkNow() {

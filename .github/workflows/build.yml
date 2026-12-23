@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Builds the app for iPhone/iPad (device and Simulator) and the Mac (Mac
-# Catalyst), unsigned, and keeps each .app as an artifact. A breakage check:
+# Builds the iPhone app (device and Simulator), unsigned, and keeps each .app
+# as an artifact. A breakage check:
 # it publishes nothing.
 name: Build
 
@@ -38,10 +38,6 @@ jobs:
             slug: ios-simulator
             destination: generic/platform=iOS Simulator
             products: Release-iphonesimulator
-          - name: Mac (Mac Catalyst, unsigned)
-            slug: mac-catalyst
-            destination: generic/platform=macOS,variant=Mac Catalyst
-            products: Release-maccatalyst
 
     steps:
       - name: Checkout
@@ -72,7 +68,7 @@ jobs:
           grep -E "warning: .*apple/" build/xcodebuild.log || true
           # The app must hold its executable, not just icons and Info.plist.
           app="build/Build/Products/${{ matrix.products }}/Monster.app"
-          test -x "$app/Monster" || test -x "$app/Contents/MacOS/Monster"
+          test -x "$app/Monster"
 
       - name: Upload the build log
         if: failure()

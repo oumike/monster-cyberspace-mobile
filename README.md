@@ -1,10 +1,10 @@
-# Monster for Cyberspace — iPhone, iPad and Mac
+# Monster for Cyberspace — iPhone
 
 [![Build](https://github.com/oumike/monster-cyberspace-mobile/actions/workflows/build.yml/badge.svg)](https://github.com/oumike/monster-cyberspace-mobile/actions/workflows/build.yml)
 
 [Monster for Cyberspace](https://github.com/oumike/monster-cyberspace), the
-handheld [cyberspace.online](https://cyberspace.online) client, as one app for
-iPhone, iPad and the Mac (Mac Catalyst). It is the same app with the same
+handheld [cyberspace.online](https://cyberspace.online) client, as an iPhone
+app. It is iPhone only: there is no iPad or Mac build. It is the same app with the same
 interface: the shared code (`lib/core`, the LVGL UI in `lib/lvui`, the screens,
 workers and stores in `src/`) is compiled unchanged from the
 `monster-cyberspace` submodule, the way its Linux port does for the
@@ -27,7 +27,7 @@ What this repository adds, in `apple/`:
 
 - **Touch:** as on the touch boards: tap, drag, the `‹` and `⋯` corners, edge
   swipes for Back and Options.
-- **Keyboard:** with a hardware keyboard (iPad, Mac) it behaves as the
+- **Keyboard:** with a hardware keyboard it behaves as the
   CardputerZero: arrows, Enter, Esc or Backspace for Back, Tab, F-keys (F10 is
   help). Command shortcuts stay the system's.
 - **Typing:** text goes through iOS's own text input, with autocorrection,
@@ -86,8 +86,7 @@ scripts/generate.sh            # generated headers + MonsterCyberspace.xcodeproj
 open MonsterCyberspace.xcodeproj
 ```
 
-Pick the **MonsterCyberspace** scheme and an iPhone, iPad, Simulator or
-"My Mac (Mac Catalyst)", set your team under Signing & Capabilities, and run.
+Pick the **MonsterCyberspace** scheme and an iPhone or iPhone Simulator, set your team under Signing & Capabilities, and run.
 Run `scripts/generate.sh` again after pulling, changing `project.yml` or
 updating the submodule; the Xcode project is generated and not in git.
 
@@ -98,14 +97,13 @@ xcodebuild -project MonsterCyberspace.xcodeproj -scheme MonsterCyberspace \
   -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
 # Simulator: -destination 'generic/platform=iOS Simulator'
-# Mac:       -destination 'generic/platform=macOS,variant=Mac Catalyst'
 ```
 
 The **MonsterCyberspace-Demo** scheme builds with `RC_FAKE_API=1`: a scripted
 fake Cyberspace, no network, for screenshots and trying the interface. Never
 release it.
 
-CI (`.github/workflows/build.yml`) builds all three on every push and pull
+CI (`.github/workflows/build.yml`) builds the device and Simulator apps on every push and pull
 request and keeps the unsigned `.app`s as artifacts.
 
 ### Versions

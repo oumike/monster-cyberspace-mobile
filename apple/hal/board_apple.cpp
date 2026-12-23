@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The board behind src/hal/board.h on iPhone, iPad and the Mac (Catalyst).
+// The board behind src/hal/board.h on iPhone.
 // The UI is the one the CardputerZero's desktop window and the Tab5 draw: a
 // touch panel the size of the view's safe area, with a hardware keyboard
 // when one is connected, read through lib/core's CardputerZero keymap (keys
@@ -320,13 +320,7 @@ void begin() {
   lastApplied = nowMs();
 }
 
-const char* name() {
-#if TARGET_OS_MACCATALYST
-  return "Mac";
-#else
-  return "iOS";
-#endif
-}
+const char* name() { return "iOS"; }
 const char* otaSlug() { return "apple"; }
 
 int panelWidth() {

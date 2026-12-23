@@ -2,12 +2,8 @@
 // The UIKit app around the shared UI: one window whose view controller shows
 // the panel the UI task draws (apple_hal.h) and hands it touches, keys,
 // scrolling, the keyboard's presence and the battery. The same code runs on
-// iPhone, iPad and the Mac (Catalyst).
+// iPhone.
 #import <GameController/GameController.h>
-#if TARGET_OS_MACCATALYST
-#import <IOKit/ps/IOPSKeys.h>
-#import <IOKit/ps/IOPowerSources.h>
-#endif
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 
@@ -41,11 +37,7 @@ void buzz(int ms) {
 }
 
 bool isMac() {
-#if TARGET_OS_MACCATALYST
-  return true;
-#else
   return NSProcessInfo.processInfo.isiOSAppOnMac;
-#endif
 }
 
 }  // namespace
@@ -192,7 +184,7 @@ bool editsText(UIPress* p) {
   self.spellCheckingType = on ? UITextSpellCheckingTypeYes : UITextSpellCheckingTypeNo;
   self.smartQuotesType = on ? UITextSmartQuotesTypeYes : UITextSmartQuotesTypeNo;
   self.smartDashesType = on ? UITextSmartDashesTypeYes : UITextSmartDashesTypeNo;
-  if (@available(iOS 17.0, macCatalyst 17.0, *))
+  if (@available(iOS 17.0, *))
     self.inlinePredictionType = on ? UITextInlinePredictionTypeYes : UITextInlinePredictionTypeNo;
 }
 
@@ -328,7 +320,7 @@ bool editsText(UIPress* p) {
   self.spellCheckingType = on ? UITextSpellCheckingTypeYes : UITextSpellCheckingTypeNo;
   self.smartQuotesType = on ? UITextSmartQuotesTypeYes : UITextSmartQuotesTypeNo;
   self.smartDashesType = on ? UITextSmartDashesTypeYes : UITextSmartDashesTypeNo;
-  if (@available(iOS 17.0, macCatalyst 17.0, *))
+  if (@available(iOS 17.0, *))
     self.inlinePredictionType = on ? UITextInlinePredictionTypeYes : UITextInlinePredictionTypeNo;
 }
 
@@ -602,9 +594,6 @@ bool editsText(UIPress* p) {
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(batteryChanged) name:n object:nil];
   }
   [self batteryChanged];
-#if TARGET_OS_MACCATALYST
-  [NSTimer scheduledTimerWithTimeInterval:30 target:self selector:@selector(batteryChanged) userInfo:nil repeats:YES];
-#endif
   if (dev.userInterfaceIdiom == UIUserInterfaceIdiomPhone && !isMac()) applehal::setHapticHandler(buzz);
 
   _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick)];
@@ -865,31 +854,11 @@ bool editsText(UIPress* p) {
 }
 
 - (void)batteryChanged {
-#if TARGET_OS_MACCATALYST
-  // UIDevice's level is wrong on the Mac (0.01 when full): ask IOKit.
-  int pct = -1;
-  bool onPower = true;
-  CFTypeRef info = IOPSCopyPowerSourcesInfo();
-  CFArrayRef list = info ? IOPSCopyPowerSourcesList(info) : nullptr;
-  for (CFIndex i = 0; list && i < CFArrayGetCount(list); ++i) {
-    NSDictionary* d = (__bridge NSDictionary*)IOPSGetPowerSourceDescription(info, CFArrayGetValueAtIndex(list, i));
-    if (![d[@kIOPSTypeKey] isEqual:@kIOPSInternalBatteryType]) continue;
-    const int cur = [d[@kIOPSCurrentCapacityKey] intValue];
-    const int max = [d[@kIOPSMaxCapacityKey] intValue];
-    if (max > 0) pct = (cur * 100 + max / 2) / max;
-    onPower = [d[@kIOPSPowerSourceStateKey] isEqual:@kIOPSACPowerValue];
-    break;
-  }
-  if (list) CFRelease(list);
-  if (info) CFRelease(info);
-  applehal::setBattery(pct, onPower);
-#else
   UIDevice* dev = UIDevice.currentDevice;
   const float level = dev.batteryLevel;
   const UIDeviceBatteryState s = dev.batteryState;
   applehal::setBattery(level < 0 ? -1 : int(level * 100 + 0.5f),
                        s == UIDeviceBatteryStateCharging || s == UIDeviceBatteryStateFull);
-#endif
 }
 
 @end
@@ -906,10 +875,6 @@ bool editsText(UIPress* p) {
     willConnectToSession:(UISceneSession*)session
                  options:(UISceneConnectionOptions*)connectionOptions {
   auto* ws = (UIWindowScene*)scene;
-#if TARGET_OS_MACCATALYST
-  ws.sizeRestrictions.minimumSize = CGSizeMake(480, 320);
-  ws.titlebar.titleVisibility = UITitlebarTitleVisibilityHidden;
-#endif
   self.window = [[UIWindow alloc] initWithWindowScene:ws];
   self.window.rootViewController = [MonsterViewController new];
   [self.window makeKeyAndVisible];
